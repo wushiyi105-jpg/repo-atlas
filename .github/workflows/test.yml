@@ -1,0 +1,35 @@
+name: quality
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  source-map:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install uv==0.13.12
+      - run: uv sync --locked --extra dev
+      - name: Lint original sources
+        run: uv run --locked --extra dev ruff check repo_atlas tests
+      - name: Test static mapping and bounded readers
+        shell: bash
+        run: |
+          set -o pipefail
+          uv run --locked --extra dev python -m pytest -q --junitxml=artifacts/junit.xml | tee pytest.log
+      - name: Produce a real sample map
+        run: |
+          uv run --locked repo-atlas scan examples/fulfillment --format json --output artifacts/source-map.json
+          uv run --locked repo-atlas scan examples/fulfillment --format markdown --output artifacts/source-map.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-map-python-${{ matrix.python }}
+          path: |
+            artifacts/
+            pytest.log
