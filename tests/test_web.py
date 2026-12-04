@@ -111,7 +111,7 @@ def test_confirmation_rejects_changed_config(client):
 def test_mock_model_task_generates_guide_with_tool_observations(client):
     snapshot_id = create_project(client)
     files = client.app.state.store.list_files(snapshot_id)
-    selected = [item.id for item in files if item.path.startswith("shop/") or item.path == "main.py"]
+    selected = [item.id for item in files]
     assert selected
     preview = client.post("/app/assistant/preview", data={
         "snapshot_id": snapshot_id, "goal": "我要改订单取消，先看哪些文件", "scope": selected,
