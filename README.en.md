@@ -2,7 +2,7 @@
 
 A source-linked map for onboarding into an unfamiliar Python repository, with an editable change-entry guide.
 
-Version **0.3.0** includes a local single-user workspace, SQLite snapshots, a source-linked multi-page workbench, guide revisions, encrypted BYOK settings and resumable model tasks. The 0.3.0 repair adds explicit prompt mapping for the real adapter, real form parsing, per-request configuration fingerprint checks, expired-lease recovery, per-request model budget with a total deadline, read-window reference validation, persisted tool-error observations and four-viewport browser evidence. Static import edges are explicitly evidence, not runtime call paths. Target repositories are never executed.
+Version **0.3.1** includes a local single-user workspace, SQLite snapshots, a source-linked multi-page workbench, guide revisions, encrypted BYOK settings and resumable model tasks. The 0.3.0 repair adds explicit prompt mapping for the real adapter, real form parsing, per-request configuration fingerprint checks, expired-lease recovery, per-request model budget with a total deadline, read-window reference validation, persisted tool-error observations and four-viewport browser evidence. Version 0.3.1 binds each model call to one configuration snapshot and keeps unverified guide references through edits, publication and export. Static import edges are explicitly evidence, not runtime call paths. Target repositories are never executed.
 
 ## Main flow
 

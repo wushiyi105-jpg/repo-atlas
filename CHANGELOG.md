@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 — 2026-12-04
+
+Patch release for the two remaining Repo Atlas review edges. No change to v0.2.0 or v0.3.0 tags or assets.
+
+- B1 (A3): read the model settings once per `_call`; use the same record for the task fingerprint check, key decryption and model request. A settings change between the check and the request can no longer redirect that request to an unconfirmed destination.
+- B2 (A6): carry server-side unverified guide references and reasons across chapter edits and reordering; keep them on draft save, publication, revisit, Markdown export and JSON export. Verified refs are still the only links rendered as source evidence.
+- Give each guide section a stable `key`; the edit form only supplies that key for identity, while refs and unverified items are resolved from the stored revision, not from browser-provided proof.
+- Add a B1 behavioral test that swaps the stored config after the first read and asserts the real HTTP adapter still posts to the confirmed destination, plus a B2 web test covering reorder, draft, publish, revisit and both exports.
+
 ## 0.3.0 — 2026-12-04
 
 Repair release for the first-sample review (A1–A9). No change to v0.2.0 tags or assets.

@@ -101,7 +101,7 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
                                  confirmation_ttl=settings.confirmation_ttl_seconds,
                                  max_model_calls=settings.max_model_calls,
                                  task_deadline_seconds=settings.task_deadline_seconds)
-    app = FastAPI(title="Repo Atlas", version="0.3.0")
+    app = FastAPI(title="Repo Atlas", version="0.3.1")
     app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
     app.state.store = store
     app.state.assistant = assistant

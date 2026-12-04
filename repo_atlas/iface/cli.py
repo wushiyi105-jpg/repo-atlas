@@ -50,4 +50,4 @@ def serve(host: str = "127.0.0.1", port: int = 8041) -> None:
 @app.command()
 def status() -> None:
     """Show the implemented product scope."""
-    typer.echo("0.3.0: confirmed BYOK tasks with persisted budgets, recoverable running tasks, source-read-qualified guide refs and four-viewport evidence.")
+    typer.echo("0.3.1: one config snapshot per model call, preserved unverified guide refs and four-viewport evidence.")
