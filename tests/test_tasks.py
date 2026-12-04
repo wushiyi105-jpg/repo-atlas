@@ -65,6 +65,22 @@ def test_guide_revision_conflict_and_idempotent_task_guide(tmp_path):
         store.save_guide_revision(guide.id, [{"heading": "A", "body": "three", "refs": []}], 1, "Entry", "draft")
 
 
+def test_reference_resolution_checks_hash_and_bounds(tmp_path):
+    store, snapshot = build_store(tmp_path)
+    assistant = AssistantService(store, SecretBox(Fernet.generate_key().decode(), tmp_path / "keys"), "mock")
+    file = store.list_files(snapshot.id)[0]
+    task = store.create_task(snapshot.id, "check references", (file.id,), 3)
+    good = assistant._execute_tool(task, "resolve_reference", {
+        "file_id": file.id, "sha256": file.sha256, "start_line": 1, "end_line": min(3, file.line_count),
+    })
+    assert good["resolved"] is True
+    stale = assistant._execute_tool(task, "resolve_reference", {
+        "file_id": file.id, "sha256": "0" * 64, "start_line": 1, "end_line": 1,
+    })
+    assert stale["resolved"] is False
+    assert stale["hash_matches"] is False
+
+
 def test_in_progress_cancel_stops_before_the_next_model_call(tmp_path):
     class BlockingModel:
         def __init__(self):

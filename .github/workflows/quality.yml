@@ -26,6 +26,8 @@ jobs:
           mkdir -p artifacts
           uv run --locked alembic upgrade head
           uv run --locked alembic current
+          uv run --locked alembic downgrade base
+          uv run --locked alembic upgrade head
       - name: Test persistence, pages and task edges
         shell: bash
         run: |

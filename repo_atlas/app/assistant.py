@@ -198,6 +198,21 @@ class AssistantService:
                     if query in str(symbol.get("name", "")).casefold():
                         hits.append({"file_id": file.id, "path": file.path, **symbol})
             return {"query": query, "hits": hits[:80]}
+        if action == "resolve_reference":
+            file = by_id.get(str(args.get("file_id", "")))
+            if not file:
+                return {"resolved": False, "reason": "引用文件不在当前快照的已选范围内"}
+            expected_sha = str(args.get("sha256", ""))
+            try:
+                start = max(1, int(args.get("start_line", 1) or 1))
+                end = min(file.line_count, int(args.get("end_line", start) or start))
+            except (TypeError, ValueError) as exc:
+                raise ToolExecutionError("resolve_reference 行号无效") from exc
+            hash_matches = not expected_sha or expected_sha == file.sha256
+            line_matches = start <= end <= file.line_count
+            return {"resolved": hash_matches and line_matches, "file_id": file.id, "path": file.path,
+                    "current_sha256": file.sha256, "line_count": file.line_count,
+                    "hash_matches": hash_matches, "line_matches": line_matches}
         if action == "finish":
             return {"reason": str(args.get("reason", ""))[:500]}
         raise ToolExecutionError(f"未登记的工具：{action}")

@@ -1,6 +1,8 @@
 # 页面与导航
 
-下列是待实现的页面合同，当前 CLI 不代表 Web 已完成。桌面与手机方案见 [workbench.svg](../design/workbench.svg) 和 [mobile.svg](../design/mobile.svg)，均标为设计方案，不当作实跑截图。
+状态：**0.2.0 已实现**。下表是实际路由合同，不再是“待实现”清单。设计稿见 [workbench.svg](../design/workbench.svg) 和 [mobile.svg](../design/mobile.svg)，只作设计参考，不当作实跑截图。
+
+已实现路由：`/`、`/app`、`/app/repositories`、`/app/repositories/new`、`/app/repositories/{id}`、`/app/snapshots/{id}/map`、`/app/snapshots/{id}/files/{file_id}`、`/app/assistant`、`/app/assistant/confirm`、`/app/tasks`、`/app/tasks/{id}`、`/app/guides`、`/app/guides/new`、`/app/guides/{id}`、`/app/me`、`/app/settings`、`/app/settings/ai`、`/help`。不存在的对象返回 404 页面。
 
 | 页面 | 路径 | 主体与主操作 | 数据/回访 | 手机方案 |
 | --- | --- | --- | --- | --- |

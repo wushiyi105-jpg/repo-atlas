@@ -14,7 +14,7 @@
   </div>
 </div>
 
-<div class="mobile-tabs" aria-label="手机视图切换"><a href="#modules" class="active">模块</a><a href="#graph">地图</a><a href="#evidence">依据</a><a href="/app/assistant?snapshot_id={{ snapshot.id }}">探索</a></div>
+<div class="mobile-tabs" aria-label="手机视图切换"><a href="#modules" class="active">模块</a><a href="#graph">{{ '地图' if view == 'map' else '列表' }}</a><a href="#evidence">依据</a><a href="/app/assistant?snapshot_id={{ snapshot.id }}">探索</a></div>
 
 <div class="workbench">
   <aside class="wb-pane" id="modules">
