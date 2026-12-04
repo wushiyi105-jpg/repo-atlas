@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
@@ -8,6 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from repo_atlas.adapters.db import Base, SqlStore, make_engine
+from repo_atlas.adapters.security import SecretBox
+from repo_atlas.app.assistant import AssistantService
 from repo_atlas.app.catalog import CatalogService
 from repo_atlas.config import Settings
 from repo_atlas.domain.errors import RevisionConflict
@@ -60,6 +63,34 @@ def test_guide_revision_conflict_and_idempotent_task_guide(tmp_path):
     assert updated.current_revision == 2
     with pytest.raises(RevisionConflict):
         store.save_guide_revision(guide.id, [{"heading": "A", "body": "three", "refs": []}], 1, "Entry", "draft")
+
+
+def test_in_progress_cancel_stops_before_the_next_model_call(tmp_path):
+    class BlockingModel:
+        def __init__(self):
+            self.started = threading.Event()
+            self.release = threading.Event()
+
+        def respond(self, capability, context, config):
+            assert capability == "plan"
+            self.started.set()
+            self.release.wait(3)
+            return {"action": "list_modules", "args": {"prefix": ""}, "reason": "blocked test"}
+
+    store, snapshot = build_store(tmp_path)
+    model = BlockingModel()
+    assistant = AssistantService(store, SecretBox(Fernet.generate_key().decode(), tmp_path / "keys"),
+                                 "mock", model=model)
+    task = store.create_task(snapshot.id, "change cancel", (store.list_files(snapshot.id)[0].id,), 3)
+    worker = threading.Thread(target=assistant.run, args=(task.id,))
+    worker.start()
+    assert model.started.wait(3)
+    assistant.cancel(task.id)
+    assert store.get_task(task.id).status == "cancel_requested"
+    model.release.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    assert store.get_task(task.id).status == "cancelled"
 
 
 def test_failed_task_resumes_through_http_and_finalizes_once(tmp_path):

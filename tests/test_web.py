@@ -55,6 +55,11 @@ def test_source_reader_and_missing_object(client):
     assert response.status_code == 200
     assert "sha256" in response.text
     assert client.get("/app/snapshots/nope/map").status_code == 404
+    phone = client.get(f"/app/snapshots/{snapshot_id}/map", headers={
+        "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Safari/604.1",
+    })
+    assert "切换地图" in phone.text
+    assert '<table class="table">' in phone.text
 
 
 def test_preferences_persist(client):

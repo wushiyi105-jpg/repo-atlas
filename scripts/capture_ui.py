@@ -30,8 +30,14 @@ def main() -> None:
         for name, path in shots:
             page.goto(BASE + path, wait_until="networkidle")
             page.screenshot(path=str(out / name), full_page=True)
-        mobile = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1,
-                                     is_mobile=True, has_touch=True)
+        mobile = browser.new_context(
+            viewport={"width": 390, "height": 844},
+            device_scale_factor=1,
+            is_mobile=True,
+            has_touch=True,
+            user_agent=("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"),
+        )
         phone = mobile.new_page()
         for name, path in [
             ("mobile-landing.png", "/"),
