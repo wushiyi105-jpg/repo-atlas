@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Repo Atlas — 陌生仓库的模块地图与源码入口{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow">SOURCE-LINKED REPOSITORY ONBOARDING</p>
+    <h1>读懂陌生仓库，<br>从一条可核对的入口开始。</h1>
+    <p class="lede">选择一份 Python 代码快照，拿到模块地图、静态依赖、可定位原文和一份能编辑保存的改动入口指南。事实、模型解释与待核实推测，各自有位置。</p>
+    <div class="hero-actions">
+      {% if snapshot %}
+      <a class="button" href="/app/snapshots/{{ snapshot.id }}/map">打开最近地图</a>
+      {% else %}
+      <a class="button" href="/app/repositories/new">扫描一份代码</a>
+      {% endif %}
+      <form method="post" action="/app/repositories/sample" class="inline-form">
+        <button class="button secondary" type="submit">载入内置样例</button>
+      </form>
+      <a class="button ghost" href="/app/assistant">看 AI 探索方式 →</a>
+    </div>
+    <div class="hero-proof">
+      <div><strong>{{ stats.modules }}</strong><span>可定位模块</span></div>
+      <div><strong>{{ stats.edges }}</strong><span>静态导入边</span></div>
+      <div><strong>{{ stats.snapshots }}</strong><span>已存快照</span></div>
+    </div>
+  </div>
+  <div class="atlas-stage" aria-label="最近快照模块图预览">
+    <div class="stage-head"><span>{% if snapshot %}{{ snapshot.repository_name }} / {{ snapshot.id }}{% else %}FULFILLMENT / 待建立{% endif %}</span><b>STATIC IMPORT MAP</b></div>
+    <div class="mini-map">
+      {% if graph.nodes %}
+      <svg viewBox="0 0 {{ graph.width }} {{ graph.height }}" role="img" aria-label="模块依赖图">
+        {% for edge in graph.lines %}
+        <line class="mini-edge" x1="{{ edge.x1 }}" y1="{{ edge.y1 }}" x2="{{ edge.x2 }}" y2="{{ edge.y2 }}"></line>
+        {% endfor %}
+        {% for node in graph.nodes %}
+        <g>
+          <rect class="mini-node {{ 'sel' if loop.first else '' }}" x="{{ node.x }}" y="{{ node.y }}" width="{{ node.w }}" height="56" rx="5"></rect>
+          <text class="mini-label" x="{{ node.x + 10 }}" y="{{ node.y + 22 }}">{{ node.file.path|truncate(25, True) }}</text>
+          <text class="mini-sub" x="{{ node.x + 10 }}" y="{{ node.y + 40 }}">{{ node.file.symbols|length }} defs · {{ node.file.sha256[:8] }}</text>
+        </g>
+        {% endfor %}
+      </svg>
+      {% else %}
+      <svg viewBox="0 0 760 360" role="img" aria-label="Repo Atlas 将输出的模块图结构">
+        <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#3b7569"/></marker></defs>
+        <line class="mini-edge" x1="200" y1="92" x2="420" y2="170" marker-end="url(#arrow)"></line>
+        <line class="mini-edge" x1="200" y1="92" x2="190" y2="230" marker-end="url(#arrow)"></line>
+        <line class="mini-edge" x1="450" y1="182" x2="540" y2="250" marker-end="url(#arrow)"></line>
+        <g><rect class="mini-node sel" x="60" y="55" width="200" height="56" rx="5"></rect><text class="mini-label" x="74" y="78">api/routes.py</text><text class="mini-sub" x="74" y="96">请求入口 · 6 defs</text></g>
+        <g><rect class="mini-node" x="360" y="145" width="210" height="56" rx="5"></rect><text class="mini-label" x="374" y="168">domain/orders.py</text><text class="mini-sub" x="374" y="186">规则与状态 · 5 defs</text></g>
+        <g><rect class="mini-node" x="70" y="210" width="210" height="56" rx="5"></rect><text class="mini-label" x="84" y="233">adapters/store.py</text><text class="mini-sub" x="84" y="251">持久化 · 4 defs</text></g>
+        <g><rect class="mini-node" x="470" y="235" width="210" height="56" rx="5"></rect><text class="mini-label" x="484" y="258">services/payment.py</text><text class="mini-sub" x="484" y="276">外部服务 · 3 defs</text></g>
+      </svg>
+      {% endif %}
+    </div>
+    <div class="stage-foot"><span class="legend"><span><i class="fact"></i>静态事实</span><span><i class="unknown"></i>未知/未解析</span></span><span class="mono">AST · SHA-256 · LINE</span></div>
+  </div>
+</section>
+
+<section class="feature-grid">
+  <article class="feature"><span class="index">01 / MAP</span><h3>模块地图，不是文件清单</h3><p>按目录、定义密度和静态导入关系组织；点节点就回到具体文件与行，另有等价列表视图。</p></article>
+  <article class="feature"><span class="index">02 / EVIDENCE</span><h3>每条结论都能定位</h3><p>引用绑定 snapshot、文件哈希与起止行。文件更新后创建新快照，旧指南仍显示原证据。</p></article>
+  <article class="feature"><span class="index">03 / GUIDE</span><h3>把理解变成可编辑交付</h3><p>模型判断入口、解释依据、生成指南，再根据工具返回继续查；你保存、回访并导出。</p></article>
+</section>
+
+<div class="split-band">
+  <section class="paper-panel">
+    <p class="eyebrow" style="color:#1e806d">FROM SOURCE TO DECISION</p>
+    <h2>先读事实，再让模型说话。</h2>
+    <p>扫描器只读 Python 文件，不导入、不执行目标仓库。导入边是 <span class="mono">static_import</span>，不会被说成运行时调用路径。</p>
+    <div class="divider" style="background:#d8d0bf"></div>
+    <p class="small"><strong>模型未配置时：</strong>地图、源码、手工指南和导出仍然可用。配置自己的兼容地址与 Key 后，才启用判断、解释、生成与工具规划。</p>
+  </section>
+  <div class="code-card">
+    <div class="code-head"><span>shop/orders.py</span><span>SNAPSHOT / READ ONLY</span></div>
+    <pre class="code"><span class="com"># static evidence, not a runtime trace</span>
+<span class="def">class</span> OrderService:
+    <span class="def">def</span> cancel(self, order_id: str):
+        order = self.orders.get(order_id)
+        <span class="def">if</span> order.shipped:
+            <span class="def">raise</span> AlreadyShipped(order_id)
+        order.status = <span class="str">"cancelled"</span>
+        self.events.append(Cancelled(order_id))</pre>
+  </div>
+</div>
+
+<section class="cta-band">
+  <div><h2>从一份真实快照开始。</h2><p class="muted">本机目录、受限文件数、单文件与总体积上限；跳过隐藏目录、运行数据和符号链接。</p></div>
+  <div class="button-row">
+    <a class="button" href="/app/repositories/new">建立第一个项目</a>
+    <a class="button secondary" href="/help">先看数据范围</a>
+  </div>
+</section>
+{% endblock %}

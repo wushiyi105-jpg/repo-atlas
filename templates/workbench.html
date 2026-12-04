@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}{{ selected.path }} — {{ snapshot.repository_name }} 地图{% endblock %}
+{% block main_class %}page-shell{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="breadcrumb"><a href="/app/repositories/{{ snapshot.repository_id }}">{{ snapshot.repository_name }}</a> / {{ snapshot.id }} / MAP</div>
+    <h1 style="font-size:clamp(25px,3.4vw,38px)">模块地图与源码依据</h1>
+    <p class="muted small">{{ snapshot.label }} · {{ snapshot.created_at[:16] }} · 静态导入图，不证明运行时调用路径</p>
+  </div>
+  <div class="button-row">
+    <a class="button secondary small" href="/app/snapshots/{{ snapshot.id }}/map?view={{ 'list' if view == 'map' else 'map' }}&file={{ selected.id }}">{{ '切换列表' if view == 'map' else '切换地图' }}</a>
+    <a class="button small" href="/app/assistant?snapshot_id={{ snapshot.id }}">围绕此快照问 AI</a>
+  </div>
+</div>
+
+<div class="mobile-tabs" aria-label="手机视图切换"><a href="#modules" class="active">模块</a><a href="#graph">地图</a><a href="#evidence">依据</a><a href="/app/assistant?snapshot_id={{ snapshot.id }}">探索</a></div>
+
+<div class="workbench">
+  <aside class="wb-pane" id="modules">
+    <div class="wb-head"><span class="mono">MODULES / {{ files|length }}</span><span class="badge">{{ snapshot.edge_count }} edges</span></div>
+    <div class="tree">
+      {% for group in groups %}
+      <div class="tree-group"><span>{{ group.name }}</span>
+        {% for file in group.files %}
+        <a class="{{ 'sel' if file.id == selected.id else '' }}" href="/app/snapshots/{{ snapshot.id }}/map?file={{ file.id }}&view={{ view }}">{{ file.path }}{% if file.error %} <span class="err">!</span>{% endif %}</a>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </aside>
+
+  <section class="wb-pane graph-pane" id="graph">
+    <div class="wb-head"><span class="mono">STATIC IMPORT GRAPH</span><span class="small muted">点节点查看依据</span></div>
+    {% if view == 'list' %}
+    <div style="padding:18px;overflow:auto">
+      <table class="table">
+        <thead><tr><th>模块</th><th class="num">定义</th><th>状态</th><th>SHA</th></tr></thead>
+        <tbody>{% for file in files %}<tr><td><a href="/app/snapshots/{{ snapshot.id }}/map?file={{ file.id }}&view=list">{{ file.path }}</a></td><td class="num">{{ file.symbols|length }}</td><td>{% if file.error %}<span class="badge warn">{{ file.error|truncate(24) }}</span>{% else %}<span class="badge ok">parsed</span>{% endif %}</td><td class="mono tiny">{{ file.sha256[:10] }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="graph-wrap">
+      <svg class="graph-svg" viewBox="0 0 {{ graph.width }} {{ graph.height }}" role="img" aria-label="模块静态导入图">
+        <defs><marker id="g-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#347d6c"/></marker></defs>
+        {% for edge in graph.lines %}
+        <line class="graph-edge" x1="{{ edge.x1 }}" y1="{{ edge.y1 }}" x2="{{ edge.x2 }}" y2="{{ edge.y2 }}" marker-end="url(#g-arrow)"><title>{{ edge.source }}:{{ edge.line }} → {{ edge.target }}</title></line>
+        {% endfor %}
+        {% for node in graph.nodes %}
+        <a href="/app/snapshots/{{ snapshot.id }}/map?file={{ node.file.id }}&view=map">
+          <g class="graph-node {{ 'sel' if node.selected else '' }} {{ 'error' if node.error else '' }}">
+            <rect x="{{ node.x }}" y="{{ node.y }}" width="{{ node.w }}" height="56"></rect>
+            <text class="name" x="{{ node.x + 10 }}" y="{{ node.y + 20 }}">{{ node.file.path|truncate(27, True) }}</text>
+            <text class="sub" x="{{ node.x + 10 }}" y="{{ node.y + 37 }}">{{ node.file.symbols|length }} defs · {{ node.file.sha256[:8] }}</text>
+            {% if node.error %}<text class="badge" x="{{ node.x + node.w - 18 }}" y="{{ node.y + 20 }}">!</text>{% endif %}
+          </g>
+        </a>
+        {% endfor %}
+      </svg>
+    </div>
+    <div style="padding:10px 14px;border-top:1px solid #2b3a3d;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap" class="small muted">
+      <span><span class="legend"><span><i class="fact"></i>已解析</span><span><i class="unknown"></i>解析异常</span></span></span>
+      <span class="mono">{{ graph.lines|length }} edges{% if graph.truncated %} · 仅显示前 12 个模块{% endif %}</span>
+    </div>
+    {% endif %}
+  </section>
+
+  <aside class="wb-pane evidence-pane" id="evidence">
+    <div class="wb-head"><span class="mono">INSPECTOR</span><a class="small" href="/app/snapshots/{{ snapshot.id }}/files/{{ selected.id }}">全屏源码 →</a></div>
+    <div class="evidence">
+      <p class="eyebrow" style="margin-bottom:5px">SELECTED MODULE</p>
+      <h3>{{ selected.path }}</h3>
+      <div class="file-meta">{{ selected.module_name }} · {{ selected.line_count }} lines · sha {{ selected.sha256[:12] }}</div>
+      {% if selected.error %}<div class="notice warn" style="margin-top:12px">解析异常：{{ selected.error }}。文件仍保留在快照，但定义索引不完整。</div>{% endif %}
+      <div class="evidence-section">
+        <h4>DEFINITIONS / {{ selected.symbols|length }}</h4>
+        {% for symbol in selected.symbols[:10] %}<div class="def-item"><code>{{ symbol.name }}</code><span>{{ symbol.kind }} · {{ symbol.line }}–{{ symbol.end_line }}</span></div>{% else %}<p class="small muted">没有可索引的类或函数定义。</p>{% endfor %}
+      </div>
+      <div class="evidence-section">
+        <h4>IMPORTS</h4>
+        {% for imp in selected.imports[:10] %}<div class="def-item"><code>{{ imp.module or '.' }}</code><span>line {{ imp.line }}</span></div>{% else %}<p class="small muted">没有导入语句。</p>{% endfor %}
+      </div>
+      <div class="evidence-section">
+        <h4>DEPENDENCY EDGES</h4>
+        {% for edge in outgoing %}<div class="def-item"><code>→ {{ edge.target_path }}</code><span>line {{ edge.line }}</span></div>{% endfor %}
+        {% for edge in incoming %}<div class="def-item"><code>← {{ edge.source_path }}</code><span>line {{ edge.line }}</span></div>{% endfor %}
+        {% if not incoming and not outgoing %}<p class="small muted">当前快照没有解析到与这个模块相连的内部导入边。</p>{% endif %}
+      </div>
+      <div class="evidence-section">
+        <h4>SOURCE EXCERPT</h4>
+        <div class="excerpt">
+          {% for line in excerpt.lines %}<div class="excerpt-line"><span class="ln">{{ line.number }}</span><span class="src">{{ line.text }}</span></div>{% endfor %}
+        </div>
+        <div class="button-row" style="margin-top:10px"><a class="button secondary small" href="/app/snapshots/{{ snapshot.id }}/files/{{ selected.id }}">阅读完整文件</a><a class="button ghost small" href="/app/assistant?snapshot_id={{ snapshot.id }}">以此范围为起点</a></div>
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}

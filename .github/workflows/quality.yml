@@ -1,0 +1,100 @@
+name: quality
+
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  source-map:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install uv==0.13.12
+      - run: uv sync --locked --extra dev
+      - name: Lint original sources
+        run: uv run --locked --extra dev ruff check repo_atlas tests migrations scripts
+      - name: Migrate an empty database
+        env:
+          REPO_ATLAS_DB_URL: sqlite:///artifacts/migration-${{ matrix.python }}.db
+        run: |
+          mkdir -p artifacts
+          uv run --locked alembic upgrade head
+          uv run --locked alembic current
+      - name: Test persistence, pages and task edges
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          uv run --locked --extra dev python -m pytest -q --junitxml=artifacts/junit.xml | tee pytest.log
+      - name: Produce a real sample map
+        run: |
+          uv run --locked repo-atlas scan examples/fulfillment --format json --output artifacts/source-map.json
+          uv run --locked repo-atlas scan examples/fulfillment --format markdown --output artifacts/source-map.md
+      - name: Start the real web entrypoint and check health
+        env:
+          REPO_ATLAS_DB_URL: sqlite:///artifacts/web-${{ matrix.python }}.db
+          REPO_ATLAS_DATA_DIR: artifacts/web-data
+          REPO_ATLAS_MODEL_MODE: mock
+        run: |
+          uv run --locked uvicorn repo_atlas.iface.web:create_app --factory --host 127.0.0.1 --port 8041 > artifacts/uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8041/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat artifacts/uvicorn.log
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-map-python-${{ matrix.python }}
+          path: |
+            artifacts/
+            pytest.log
+
+  ui-evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.13.12
+      - run: uv sync --locked --extra dev
+      - run: uv run --locked playwright install --with-deps chromium
+      - name: Seed a reproducible mock-model workspace
+        env:
+          REPO_ATLAS_DB_URL: sqlite:///artifacts/ui.db
+          REPO_ATLAS_DATA_DIR: artifacts/ui-data
+          REPO_ATLAS_MODEL_MODE: mock
+        run: |
+          mkdir -p artifacts
+          uv run --locked python scripts/seed_demo.py
+      - name: Serve real pages
+        env:
+          REPO_ATLAS_DB_URL: sqlite:///artifacts/ui.db
+          REPO_ATLAS_DATA_DIR: artifacts/ui-data
+          REPO_ATLAS_MODEL_MODE: mock
+        run: |
+          uv run --locked uvicorn repo_atlas.iface.web:create_app --factory --host 127.0.0.1 --port 8041 > artifacts/ui-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8041/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat artifacts/ui-server.log
+          exit 1
+      - name: Capture desktop and phone screenshots
+        run: uv run --locked python scripts/capture_ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repo-atlas-ui-evidence
+          path: |
+            artifacts/ui/
+            artifacts/ui-ids.json
+            artifacts/ui-server.log

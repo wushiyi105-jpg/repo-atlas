@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}工作台 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">LOCAL WORKSPACE</p>
+    <h1>工作台</h1>
+    <p class="muted">{% if latest %}回到 {{ latest.repository_name }} 的最新快照，或继续上次未完成的探索。{% else %}先建立一份只读代码快照。{% endif %}</p>
+  </div>
+  <div class="button-row">
+    <a class="button secondary" href="/app/repositories/new">扫描新项目</a>
+    <a class="button" href="/app/assistant">开始 AI 探索</a>
+  </div>
+</div>
+
+{% if repos %}
+<section class="stat-grid">
+  <div class="stat"><strong>{{ repos|length }}</strong><span>本机项目</span></div>
+  <div class="stat"><strong>{{ latest.module_count if latest else 0 }}</strong><span>当前快照模块</span></div>
+  <div class="stat"><strong>{{ guides|length }}</strong><span>最近指南</span></div>
+  <div class="stat"><strong>{{ tasks|length }}</strong><span>最近任务</span></div>
+</section>
+<div class="dash-grid">
+  <div class="stack">
+    <section class="panel">
+      <div class="wb-head"><span class="mono">RECENT REPOSITORIES</span><a class="small" href="/app/repositories">全部项目 →</a></div>
+      <div class="panel-pad stack">
+        {% for repo in repos[:4] %}
+        <a class="card" href="/app/repositories/{{ repo.id }}">
+          <div class="card-row"><h3>{{ repo.name }}</h3><span class="badge">{{ repo.snapshot_count }} 个快照</span></div>
+          <p class="path mono">{{ repo.root_path }}</p>
+          <div class="card-meta"><span>最近快照 {{ repo.latest_snapshot_at[:16] if repo.latest_snapshot_at else '—' }}</span><span>{{ repo.id|short(10) }}</span></div>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+    {% if latest %}
+    <section class="panel">
+      <div class="wb-head"><span class="mono">CONTINUE / {{ latest.repository_name }}</span><a class="small" href="/app/snapshots/{{ latest.id }}/map">打开地图 →</a></div>
+      <div class="panel-pad">
+        <div class="card-row">
+          <div><h3>{{ latest.label }}</h3><p class="mono small">{{ latest.id }} · {{ latest.created_at[:16] }}</p></div>
+          <div class="button-row"><span class="badge info">{{ latest.module_count }} modules</span><span class="badge">{{ latest.edge_count }} edges</span></div>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+  <aside class="stack">
+    <section class="panel panel-pad">
+      <div class="wb-head" style="padding:0 0 10px;border:0"><span class="mono">RECENT TASKS</span><a class="small" href="/app/tasks">全部</a></div>
+      {% for task in tasks %}
+      <a class="def-item" href="/app/tasks/{{ task.id }}"><code>{{ task.goal|truncate(30) }}</code><span class="badge {{ 'ok' if task.status == 'completed' else 'warn' if task.status in ['failed','cancel_requested'] else 'info' }}">{{ format_status.get(task.status, task.status) }}</span></a>
+      {% else %}<p class="muted small">还没有模型探索任务。地图和手工指南不受影响。</p>{% endfor %}
+    </section>
+    <section class="panel panel-pad">
+      <div class="wb-head" style="padding:0 0 10px;border:0"><span class="mono">GUIDES</span><a class="small" href="/app/guides">全部</a></div>
+      {% for guide in guides %}
+      <a class="def-item" href="/app/guides/{{ guide.id }}"><code>{{ guide.title|truncate(26) }}</code><span>rev {{ guide.current_revision }}</span></a>
+      {% else %}<p class="muted small">指南会绑定快照和源码行，保存后可以继续编辑或导出。</p>{% endfor %}
+    </section>
+  </aside>
+</div>
+{% else %}
+<div class="empty">
+  <p class="eyebrow">NO SNAPSHOT YET</p>
+  <h2>先让地图有真实来源。</h2>
+  <p>选择本机 Python 目录，或者载入内置 fulfillment 样例。扫描只读文件，不运行目标代码，也不自动安装依赖。</p>
+  <div class="button-row" style="justify-content:center">
+    <a class="button" href="/app/repositories/new">选择本机目录</a>
+    <form method="post" action="/app/repositories/sample" class="inline-form"><button class="button secondary" type="submit">载入样例</button></form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

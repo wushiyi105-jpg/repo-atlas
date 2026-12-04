@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}任务 {{ task.id|short(10) }} — Repo Atlas{% endblock %}
+{% block head %}{% if task.status in ['queued','running','cancel_requested'] %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<div class="task-head">
+  <div><div class="breadcrumb"><a href="/app/tasks">任务</a> / {{ task.id }}</div><h1 style="font-size:clamp(25px,3.5vw,38px)">{{ task.goal }}</h1><p class="mono small muted">Snapshot {{ task.snapshot_id }} · {{ task.created_at[:19] }}</p></div>
+  <div class="button-row">
+    <span class="badge {{ 'ok' if task.status == 'completed' else 'bad' if task.status == 'failed' else 'warn' if task.status in ['cancel_requested','cancelled'] else 'info' }}">{{ format_status.get(task.status, task.status) }}</span>
+    {% if task.status in ['queued','running','cancel_requested'] %}<form method="post" action="/app/tasks/{{ task.id }}/cancel" class="inline-form"><button class="button danger small" type="submit">取消任务</button></form>{% endif %}
+    {% if task.status in ['failed','paused'] and task.attempts < task.max_attempts %}<form method="post" action="/app/tasks/{{ task.id }}/resume" class="inline-form"><button class="button small" type="submit">恢复任务</button></form>{% endif %}
+    {% if guide %}<a class="button small" href="/app/guides/{{ guide.id }}">打开指南</a>{% endif %}
+  </div>
+</div>
+
+<div class="progress" aria-label="任务阶段">
+  {% for label, key in [('范围确认','queued'),('判断','judge'),('读取','read'),('解释','explain'),('生成','generate'),('完成','completed')] %}
+  <span class="{% if task.status == 'completed' or task.step == key %}done{% elif task.step == key %}current{% endif %}" title="{{ label }}"></span>
+  {% endfor %}
+</div>
+
+<div class="dash-grid">
+  <div class="stack">
+    <section class="panel panel-pad">
+      <div class="card-row"><h3>执行状态</h3><span class="mono small">attempt {{ task.attempts }} / {{ task.max_attempts }}</span></div>
+      <p class="muted small">当前阶段：{{ task.step }} · 租约 {{ '持有' if task.lease_owner else '未占用' }}{% if task.lease_owner %}（{{ task.lease_owner[:8] }}）{% endif %}</p>
+      {% if task.error %}<div class="notice error">{{ task.error }}</div>{% endif %}
+      {% if task.status == 'failed' and task.attempts >= task.max_attempts %}<div class="notice warn">尝试次数已用完。整理目标或范围后新建任务，不会继续自动重试。</div>{% endif %}
+    </section>
+
+    <section class="panel panel-pad">
+      <h3>步骤与工具观察</h3>
+      <div class="timeline" style="margin-top:18px">
+        {% for obs in checkpoint.get('observations', []) %}
+        <div class="timeline-item done"><strong>{{ obs.tool }}</strong><p>{{ obs.reason or '模型选择此工具' }}</p>
+          <details><summary class="small muted">查看真实返回</summary><pre class="obs">{{ obs.result|tojson(indent=2) }}</pre></details>
+        </div>
+        {% else %}<p class="muted small">任务尚未产生工具观察。</p>{% endfor %}
+        {% if checkpoint.get('judge') %}<div class="timeline-item done"><strong>入口判断</strong><p>{{ checkpoint.judge.candidates|length }} 个候选，依据来自当前快照。</p></div>{% endif %}
+        {% if checkpoint.get('explanation') %}<div class="timeline-item done"><strong>解释</strong><p>{{ checkpoint.explanation.explanation }}</p></div>{% endif %}
+      </div>
+    </section>
+  </div>
+  <aside class="stack">
+    <section class="panel panel-pad">
+      <h3>已确认范围</h3>
+      <p class="small muted">{{ files|length }} 个模块 · 只发送勾选文件</p>
+      {% for file in files %}<div class="def-item"><code>{{ file.path }}</code><span>{{ file.sha256[:8] }}</span></div>{% endfor %}
+      <div class="divider"></div>
+      <p class="mono tiny" style="overflow-wrap:anywhere">{{ task.id }}</p>
+      <p class="tiny muted">恢复会沿用检查点；已完成且参数/来源匹配的工具结果不会重放。供应商网络未知结果不会被承诺为 exactly-once。</p>
+    </section>
+    {% if checkpoint.get('judge', {}).get('candidates') %}
+    <section class="panel panel-pad"><h3>候选入口</h3>
+      {% for cand in checkpoint.judge.candidates %}<div class="def-item"><code>{{ cand.path }}</code><span>{{ cand.start_line }}–{{ cand.end_line }}</span></div>{% endfor %}
+    </section>
+    {% endif %}
+    {% if checkpoint.get('explanation', {}).get('gaps') %}
+    <section class="panel panel-pad"><h3>仍待核实</h3><ul class="small muted">{% for gap in checkpoint.explanation.gaps %}<li>{{ gap }}</li>{% endfor %}</ul></section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

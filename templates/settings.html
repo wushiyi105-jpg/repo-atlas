@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}设置 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">PREFERENCES</p><h1>设置</h1><p class="muted">保存后刷新仍生效。只展示已接通的本机偏好。</p></div></div>
+<div class="settings-grid">
+  <nav class="settings-nav"><a href="/app/me">个人主页</a><a class="active" href="/app/settings">偏好</a><a href="/app/settings/ai">模型与 Key</a><a href="/help">帮助与数据范围</a></nav>
+  <div class="settings-body">
+    <section class="panel panel-pad">
+      <form class="form" method="post" action="/app/settings">
+        <div class="field"><label for="display_name">本机名称</label><input class="input" id="display_name" name="display_name" value="{{ preferences.display_name }}" maxlength="80"></div>
+        <div class="field"><label for="default_view">默认地图视图</label><select class="select" id="default_view" name="default_view"><option value="map" {% if preferences.default_view == 'map' %}selected{% endif %}>图视图</option><option value="list" {% if preferences.default_view == 'list' %}selected{% endif %}>列表视图</option></select><span class="hint">图视图提供同等的列表切换，键盘用户不受阻。</span></div>
+        <div class="field"><label for="export_format">默认导出</label><select class="select" id="export_format" name="export_format"><option value="markdown" {% if preferences.export_format == 'markdown' %}selected{% endif %}>Markdown</option><option value="json" {% if preferences.export_format == 'json' %}selected{% endif %}>JSON</option></select></div>
+        <button class="button" type="submit">保存偏好</button>
+      </form>
+    </section>
+    <section class="panel panel-pad" style="margin-top:16px"><div class="setting-block"><h3>数据位置</h3><p class="small muted">数据库与用户 Key 保存在本机 <span class="mono">REPO_ATLAS_DATA_DIR</span>（默认 <span class="mono">data/</span>）。扫描快照只存你选择的 Python 源码与哈希。删除数据需在服务停止后移除数据库文件。</p></div><div class="setting-block"><h3>模型配置</h3><div class="key-status"><div><strong>{{ ai_config.model if ai_config else '尚未配置' }}</strong><div class="small muted mono">{{ ai_config.base_url if ai_config else '静态地图与手工指南可用' }}</div></div><a class="button secondary small" href="/app/settings/ai">管理</a></div></div></section>
+  </div>
+</div>
+{% endblock %}

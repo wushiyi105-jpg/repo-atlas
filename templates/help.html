@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}帮助与数据范围 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">HELP / DATA SCOPE</p><h1>帮助与数据范围</h1><p class="muted">怎么开始、失败怎么找回、哪些内容会接触模型。</p></div><a class="button secondary" href="/app">回到工作台</a></div>
+<div class="split-band">
+  <section class="panel panel-pad stack">
+    <div><h3>第一次使用</h3><p class="small muted">进入项目库，选择本机 Python 目录并建立快照。打开地图，从左侧模块或图上节点定位文件；右侧显示定义、导入与源码片段。没有模型也能完成这些。</p></div>
+    <div class="divider"></div>
+    <div><h3>AI 探索怎么发</h3><p class="small muted">在 AI 探索页填写目标、勾选代码范围。预览页会显示将发送的文件、模型地址和配置指纹；确认后创建任务。任务详情会显示工具观察、候选入口、解释和最终指南。</p></div>
+    <div class="divider"></div>
+    <div><h3>失败与恢复</h3><p class="small muted">失败任务保留检查点。确认模型配置后点“恢复任务”，已完成且来源匹配的步骤会复用；每次恢复消耗一次 attempt，最多 3 次。取消中的任务不会继续下一步。</p></div>
+    <div class="divider"></div>
+    <div><h3>指南和引用</h3><p class="small muted">指南保存为 revision，旧版本不覆盖。引用绑定快照、文件路径、SHA-256 与行号。目标文件更新后请创建新快照；不要用新文件内容解释旧行号。</p></div>
+  </section>
+  <aside class="stack">
+    <section class="panel panel-pad"><h3>数据边界</h3><ul class="small muted"><li>只读所选目录中的 Python 文件，不执行目标代码。</li><li>默认跳过隐藏目录、运行数据、虚拟环境、符号链接与构建产物。</li><li>Key 使用服务端 Fernet 加密，页面只显示掩码。</li><li>模型只收到确认页列出的片段、目标和工具结果。</li><li>没有账户系统；首版本机单人使用，不声称多人隔离。</li></ul></section>
+    <section class="panel panel-pad"><h3>支持与作者</h3><p class="small muted">罗之之 · <a href="https://github.com/wushiyi105-jpg">@wushiyi105-jpg</a> · 15071889700</p><p class="tiny muted">当前版本 0.2.0。静态导入图不等于运行时调用链；动态导入、外部依赖和非 Python 文件仍列未知。</p></section>
+  </aside>
+</div>
+{% endblock %}

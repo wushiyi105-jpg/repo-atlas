@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}指南库 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">GUIDE LIBRARY</p><h1>指南库</h1><p class="muted">指南绑定快照、源码哈希和 revision；保存后可以回访、继续编辑或导出。</p></div></div>
+<div class="split-band">
+  <section class="panel">
+    <div class="wb-head"><span class="mono">SAVED GUIDES / {{ guides|length }}</span><span class="small muted">按最近修改</span></div>
+    <div class="panel-pad stack">
+      {% for guide in guides %}
+      <a class="card" href="/app/guides/{{ guide.id }}"><div class="card-row"><h3>{{ guide.title }}</h3><span class="badge {{ 'ok' if guide.status == 'published' else '' }}">{{ '已发布' if guide.status == 'published' else '草稿' }} · rev {{ guide.current_revision }}</span></div><p>{{ guide.goal|truncate(90) }}</p><div class="card-meta"><span>{{ guide.id }}</span><span>{{ guide.updated_at[:16] }}</span></div></a>
+      {% else %}<p class="muted small">还没有指南。可以从一次模型任务生成，或先手写一份入口记录。</p>{% endfor %}
+    </div>
+  </section>
+  <aside class="panel panel-pad">
+    <h3>新建手工指南</h3>
+    <form class="form" method="post" action="/app/guides/new">
+      <div class="field"><label for="snapshot_id">绑定快照</label><select class="select" id="snapshot_id" name="snapshot_id" required>{% for snap in snapshot_options %}<option value="{{ snap.id }}">{{ snap.repository_name }} · {{ snap.label }} · {{ snap.id|short(8) }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="title">标题</label><input class="input" id="title" name="title" required maxlength="240" placeholder="例如：订单取消入口记录"></div>
+      <div class="field"><label for="goal">目标</label><textarea class="textarea" id="goal" name="goal" placeholder="要改什么，已知哪些约束。"></textarea></div>
+      <button class="button" type="submit">创建指南</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}

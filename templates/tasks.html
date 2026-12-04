@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}探索任务 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">TASK LEDGER</p><h1>探索任务</h1><p class="muted">每次模型调用绑定快照、范围、配置和持久检查点。</p></div><a class="button" href="/app/assistant">新建探索</a></div>
+{% if tasks %}
+<section class="panel"><div class="panel-pad" style="overflow:auto"><table class="table"><thead><tr><th>目标</th><th>状态</th><th>阶段</th><th class="num">Attempt</th><th>创建</th></tr></thead><tbody>
+{% for task in tasks %}<tr><td><a href="/app/tasks/{{ task.id }}">{{ task.goal|truncate(52) }}</a><div class="mono tiny muted">{{ task.id }}</div></td><td><span class="badge {{ 'ok' if task.status == 'completed' else 'bad' if task.status == 'failed' else 'warn' if task.status in ['cancel_requested','cancelled'] else 'info' }}">{{ format_status.get(task.status, task.status) }}</span></td><td>{{ task.step }}</td><td class="num">{{ task.attempts }} / {{ task.max_attempts }}</td><td class="mono tiny">{{ task.created_at[:16] }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% else %}
+<div class="empty"><h2>还没有探索任务。</h2><p>先选一份快照和代码范围，确认模型配置，再创建可恢复任务。</p><a class="button" href="/app/assistant">开始 AI 探索</a></div>
+{% endif %}
+{% endblock %}

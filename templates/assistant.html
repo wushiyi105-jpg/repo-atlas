@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}AI 探索 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">CONFIRM BEFORE SENDING</p><h1>围绕一份快照提问</h1><p class="muted">模型只收到你勾选的源码片段、目标与已登记工具的结果。发送前先确认范围与模型配置。</p></div>
+  <a class="button secondary" href="/app/tasks">任务记录</a>
+</div>
+{% if not snapshot %}
+<div class="empty"><h2>还没有可用快照。</h2><p>先建立项目并完成一次只读扫描，再选择要发送给模型的代码范围。</p><a class="button" href="/app/repositories/new">建立项目</a></div>
+{% else %}
+<div class="split-band">
+  <section class="panel panel-pad">
+    <form class="form" method="post" action="/app/assistant/preview">
+      <div class="field">
+        <label for="snapshot_id">代码快照</label>
+        <select class="select" id="snapshot_id" name="snapshot_id" onchange="location.href='/app/assistant?snapshot_id='+this.value">
+          {% for snap in snapshot_options %}<option value="{{ snap.id }}" {% if snap.id == snapshot.id %}selected{% endif %}>{{ snap.repository_name }} · {{ snap.label }} · {{ snap.id|short(8) }}</option>{% endfor %}
+        </select>
+        <span class="hint">切换项目请回到项目详情选择快照；当前只发送这一个快照内的勾选文件。</span>
+      </div>
+      <div class="field">
+        <label for="goal">你要改什么</label>
+        <textarea class="textarea" id="goal" name="goal" required maxlength="2000" placeholder="例如：我要改订单取消，先看哪些文件？"></textarea>
+        <span class="hint">写清业务目标、已知约束与预期行为。模型不会执行仓库代码。</span>
+      </div>
+      <div class="field">
+        <div class="card-row"><label class="label">发送范围</label><span class="small muted" id="scope-count">{{ files|length }} 个模块</span></div>
+        <div class="check-grid" id="scope-list">
+          {% for file in files %}
+          <label class="check"><input type="checkbox" name="scope" value="{{ file.id }}" {% if loop.index <= 12 %}checked{% endif %}><span><span class="path">{{ file.path }}</span><br><span class="muted tiny">{{ file.symbols|length }} defs · {{ file.line_count }} lines</span></span></label>
+          {% endfor %}
+        </div>
+        <span class="hint">默认只勾选前 12 个模块。不要发送环境文件、密钥或与目标无关的私有代码。</span>
+      </div>
+      <div class="notice {% if not ai_config %}warn{% endif %}">
+        {% if ai_config %}目的地 {{ ai_config.base_url }} · 模型 {{ ai_config.model }} · Key {{ ai_config.key_hint or '未保存' }}{% else %}尚未保存模型配置：可以继续生成预览，但确认后任务会提示缺少模型。静态地图和手工指南仍可使用。{% endif %}
+      </div>
+      <div class="button-row"><button class="button" type="submit">预览发送范围</button><a class="button ghost" href="/app/settings/ai">模型设置</a></div>
+    </form>
+  </section>
+  <aside class="stack">
+    <section class="panel panel-pad"><h3>模型实际会做什么</h3><div class="timeline" style="margin-top:16px"><div class="timeline-item"><strong>判断</strong><p>从模块清单排出入口候选，引用文件与行。</p></div><div class="timeline-item"><strong>解释</strong><p>读取真实片段后说明依据与缺口，不把导入边当运行路径。</p></div><div class="timeline-item"><strong>生成</strong><p>写出可编辑指南，所有引用再按快照校验。</p></div><div class="timeline-item"><strong>规划</strong><p>根据工具返回决定继续查或结束；每步保存观察。</p></div></div></section>
+    <section class="panel panel-pad"><h3>不会发生的事</h3><p class="small muted">不执行目标仓库、不运行 shell/SQL、不读取任意服务器路径、不自动改写源码、不把未读取的代码说成已确认。</p></section>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  const boxes = document.querySelectorAll('input[name="scope"]');
+  const count = document.getElementById('scope-count');
+  if (count) {
+    const update = () => { count.textContent = [...boxes].filter(b => b.checked).length + ' / ' + boxes.length + ' 个模块'; };
+    boxes.forEach(b => b.addEventListener('change', update)); update();
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}模型与 Key — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">BYOK / ENCRYPTED AT REST</p><h1>模型与 Key</h1><p class="muted">兼容 Chat Completions 的服务地址即可。Key 只在服务端加密保存，浏览器不回显明文。</p></div><a class="button secondary" href="/app/settings">返回设置</a></div>
+<div class="settings-grid">
+  <nav class="settings-nav"><a href="/app/me">个人主页</a><a href="/app/settings">偏好</a><a class="active" href="/app/settings/ai">模型与 Key</a><a href="/help">帮助与数据范围</a></nav>
+  <div class="settings-body">
+    {% if notice %}<div class="notice" style="margin-bottom:14px">{{ notice }}</div>{% endif %}
+    {% if error %}<div class="notice error" style="margin-bottom:14px">{{ error }}</div>{% endif %}
+    <section class="panel panel-pad">
+      <div class="key-status">
+        <div><span class="label">当前状态</span><div style="margin-top:6px"><strong>{{ ai_config.model if ai_config and ai_config.model else '尚未配置模型' }}</strong></div><div class="small muted mono">{{ ai_config.base_url if ai_config else '—' }}</div></div>
+        <div style="text-align:right"><span class="badge {{ 'ok' if ai_config and ai_config.verified_at else 'warn' }}">{{ '已连接验证' if ai_config and ai_config.verified_at else '未验证' }}</span><div class="small muted" style="margin-top:6px">Key {{ ai_config.key_hint if ai_config and ai_config.key_hint else '未保存' }}</div></div>
+      </div>
+      <form class="form" method="post" action="/app/settings/ai" style="margin-top:20px">
+        <div class="field"><label for="base_url">API 地址</label><input class="input mono" id="base_url" name="base_url" value="{{ ai_config.base_url if ai_config else '' }}" placeholder="https://api.example.com/v1"><span class="hint">只填写到版本前缀；服务端会请求 <span class="mono">/chat/completions</span>。默认不配置任何供应商。</span></div>
+        <div class="field"><label for="model">模型名</label><input class="input mono" id="model" name="model" value="{{ ai_config.model if ai_config else '' }}" placeholder="your-model-name"></div>
+        <div class="field"><label for="api_key">API Key</label><input class="input" id="api_key" name="api_key" type="password" autocomplete="new-password" placeholder="{{ '留空则保留现有 Key' if ai_config and ai_config.encrypted_key else '输入你的 Key' }}"><span class="hint">保存后只显示掩码。替换时输入新 Key；删除请用下方单独动作。</span></div>
+        <div class="button-row"><button class="button" type="submit">保存配置</button><span class="small muted">保存不会自动发起外部请求。</span></div>
+      </form>
+      <div class="divider"></div>
+      <div class="button-row">
+        <form method="post" action="/app/settings/ai/test" class="inline-form"><button class="button secondary" type="submit">主动测试连接</button></form>
+        <form method="post" action="/app/settings/ai/delete" class="inline-form"><button class="button danger" type="submit">删除已保存 Key</button></form>
+      </div>
+      <p class="tiny muted" style="margin-top:12px">测试连接由你主动触发。CI 使用模拟适配器，不会请求真实供应商；真实模型质量需你用自己的 Key 验证。</p>
+    </section>
+    <section class="panel panel-pad" style="margin-top:16px"><h3>发送范围</h3><p class="small muted">每次任务在确认页绑定目标、快照、所选文件和配置指纹。配置变化后旧确认返回 409，必须重新确认。未选择的文件、环境文件、隐藏目录和私有配置不会发出。</p></section>
+  </div>
+</div>
+{% endblock %}

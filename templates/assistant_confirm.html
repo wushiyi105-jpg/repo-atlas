@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}确认发送范围 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">CONFIRMATION / {{ confirmation.id|short(12) }}</p><h1>确认这次发送</h1><p class="muted">本页是发送前的最后一步，凭据绑定目标、快照、文件和模型配置指纹。</p></div>
+  <a class="button secondary" href="/app/assistant?snapshot_id={{ snapshot.id }}">返回修改</a>
+</div>
+<div class="split-band">
+  <section class="panel panel-pad">
+    <div class="setting-block"><span class="label">目标</span><p>{{ confirmation.goal }}</p></div>
+    <div class="setting-block"><span class="label">代码范围</span>
+      {% for file in selected %}<div class="def-item"><code>{{ file.path }}</code><span>{{ file.symbols|length }} defs · {{ file.sha256[:10] }}</span></div>{% endfor %}
+    </div>
+    <div class="setting-block"><span class="label">模型配置</span>
+      {% if config %}<p class="mono small">{{ config.base_url }} · {{ config.model }} · {{ config.key_hint or '无 Key' }}</p>{% else %}<p class="notice warn">尚未保存模型配置。确认后任务会失败在模型调用前，可保存配置后恢复；不会发出请求。</p>{% endif %}
+      <p class="tiny muted">配置指纹 {{ config_fingerprint[:20] }}… · 凭据 15 分钟内有效，只能使用一次。配置变化会导致 409，需要重新预览。</p>
+    </div>
+    <div class="button-row">
+      <form method="post" action="/app/assistant/confirm/{{ confirmation.id }}" class="inline-form"><button class="button" type="submit">确认并创建任务</button></form>
+      <a class="button secondary" href="/app/assistant?snapshot_id={{ snapshot.id }}">取消</a>
+    </div>
+  </section>
+  <aside class="stack">
+    <section class="panel panel-pad"><h3>发送边界</h3><p class="small muted">只发送上面列出的文件片段、你的目标与登记工具的结果。服务端加密保存 Key；浏览器不回显明文。注释与文件内容按不可信数据处理。</p></section>
+    <section class="panel panel-pad"><h3>任务执行</h3><p class="small muted">任务先取得独立执行者租约并扣一次 attempt，再调用模型。暂停、失败、取消与恢复都走持久状态；已完成步骤不会因恢复而重放。</p></section>
+  </aside>
+</div>
+{% endblock %}

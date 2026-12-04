@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}项目库 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">PROJECT LIBRARY</p><h1>项目库</h1><p class="muted">每个项目保留独立快照；源码变化后新建快照，不覆盖旧依据。</p></div>
+  <a class="button" href="/app/repositories/new">新建项目</a>
+</div>
+{% if repos %}
+<div class="repo-list">
+  {% for repo in repos %}
+  <a class="repo-line" href="/app/repositories/{{ repo.id }}">
+    <div><strong>{{ repo.name }}</strong><div class="path">{{ repo.root_path }}</div></div>
+    <span class="badge">{{ repo.snapshot_count }} 个快照</span>
+    <span class="small muted mono">{{ repo.latest_snapshot_at[:16] if repo.latest_snapshot_at else '尚未扫描' }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty"><h2>还没有项目。</h2><p>从一份本机 Python 目录开始，或先用内置样例验证地图与指南流程。</p><div class="button-row" style="justify-content:center"><a class="button" href="/app/repositories/new">新建项目</a><form method="post" action="/app/repositories/sample" class="inline-form"><button class="button secondary" type="submit">载入样例</button></form></div></div>
+{% endif %}
+{% endblock %}

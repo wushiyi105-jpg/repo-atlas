@@ -10,7 +10,7 @@ from repo_atlas.adapters.filesystem import LocalSourceReader
 from repo_atlas.app.mapping import map_repository
 from repo_atlas.domain.export import markdown
 
-app = typer.Typer(help="Map Python modules with source locations; current development foundation.")
+app = typer.Typer(help="Map Python modules with source locations and open the local workbench.")
 
 
 class OutputFormat(str, Enum):
@@ -38,6 +38,16 @@ def scan(
 
 
 @app.command()
+def serve(host: str = "127.0.0.1", port: int = 8041) -> None:
+    """Start the local FastAPI workbench."""
+    import uvicorn
+
+    from repo_atlas.iface.web import create_app
+
+    uvicorn.run(create_app(), host=host, port=port)
+
+
+@app.command()
 def status() -> None:
-    """Show the implemented scope without claiming unfinished model abilities."""
-    typer.echo("Development: Python source mapping and export. Web workspace and model tasks are pending.")
+    """Show the implemented product scope."""
+    typer.echo("0.2.0: SQLite snapshots, source-linked map/workbench, editable guides, encrypted BYOK and resumable tool tasks.")

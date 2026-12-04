@@ -1,0 +1,84 @@
+"""Guide creation, revision validation and export."""
+
+from __future__ import annotations
+
+import json
+
+from repo_atlas.domain.errors import NotFound, ValidationFailure
+from repo_atlas.domain.records import GuideRecord
+from repo_atlas.ports.store import Store
+
+
+class GuideService:
+    def __init__(self, store: Store) -> None:
+        self.store = store
+
+    def normalize_sections(self, snapshot_id: str, sections: list[dict]) -> list[dict]:
+        files = {item.path: item for item in self.store.list_files(snapshot_id)}
+        cleaned: list[dict] = []
+        for raw in sections:
+            heading = str(raw.get("heading", "")).strip()[:120]
+            body = str(raw.get("body", "")).strip()
+            if not heading and not body:
+                continue
+            refs: list[dict] = []
+            for ref in raw.get("refs", []) if isinstance(raw.get("refs", []), list) else []:
+                path = str(ref.get("path", ""))
+                source = files.get(path)
+                if not source:
+                    continue
+                try:
+                    start = max(1, int(ref.get("start_line", 1)))
+                    end = min(source.line_count, int(ref.get("end_line", start)))
+                except (TypeError, ValueError):
+                    continue
+                if end < start:
+                    continue
+                refs.append({"file_id": source.id, "path": path, "start_line": start, "end_line": end,
+                             "sha256": source.sha256})
+            cleaned.append({"heading": heading or "未命名章节", "body": body, "refs": refs})
+        if not cleaned:
+            raise ValidationFailure("指南至少需要一个有内容的章节")
+        return cleaned
+
+    def create_manual(self, snapshot_id: str, title: str, goal: str) -> GuideRecord:
+        if not title.strip():
+            raise ValidationFailure("请填写指南标题")
+        sections = self.normalize_sections(snapshot_id, [
+            {"heading": "目标与范围", "body": goal or "手动记录当前改动目标。", "refs": []},
+            {"heading": "建议先读", "body": "从左侧模块地图选择入口，并在源码页核对行号。", "refs": []},
+            {"heading": "验证建议", "body": "补充失败用例，运行目标仓库自己的测试。", "refs": []},
+            {"heading": "未知项", "body": "尚未读取的模块和运行时路径需继续核实。", "refs": []},
+        ])
+        return self.store.create_guide(snapshot_id, "", title.strip(), goal.strip(), sections)
+
+    def save(self, guide_id: str, sections: list[dict], expected_revision: int, title: str,
+             status: str = "draft") -> GuideRecord:
+        guide = self.store.get_guide(guide_id)
+        if not guide:
+            raise NotFound("指南不存在")
+        cleaned = self.normalize_sections(guide.snapshot_id, sections)
+        if status not in {"draft", "published"}:
+            status = "draft"
+        return self.store.save_guide_revision(guide_id, cleaned, expected_revision, title.strip() or guide.title, status)
+
+    def export(self, guide: GuideRecord, kind: str) -> tuple[str, str, str]:
+        if kind == "json":
+            payload = {
+                "id": guide.id,
+                "title": guide.title,
+                "goal": guide.goal,
+                "snapshot_id": guide.snapshot_id,
+                "revision": guide.current_revision,
+                "sections": list(guide.sections),
+            }
+            return json.dumps(payload, ensure_ascii=False, indent=2), "application/json", f"{guide.id}.json"
+        lines = [f"# {guide.title}", "", f"目标：{guide.goal}", "", f"快照：`{guide.snapshot_id}` · revision {guide.current_revision}", ""]
+        for section in guide.sections:
+            lines += [f"## {section.get('heading', '')}", "", str(section.get("body", "")), ""]
+            for ref in section.get("refs", []):
+                lines.append(f"- 依据：`{ref['path']}:{ref['start_line']}-{ref['end_line']}` · `{ref.get('sha256', '')[:12]}`")
+            if section.get("refs"):
+                lines.append("")
+        lines += ["---", "由 Repo Atlas 生成；静态导入关系不等于运行时调用路径。"]
+        return "\n".join(lines), "text/markdown", f"{guide.id}.md"

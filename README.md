@@ -1,62 +1,56 @@
 # Repo Atlas
 
-把陌生 Python 仓库变成可定位的模块地图，帮助接手代码的人找到改动入口。
+把陌生 Python 仓库变成可定位的模块地图，帮助接手代码的人找到改动入口，并把理解写成可编辑、可回访的指南。
 
-**当前为开发起点，尚未商用验收。** 已实现只读 Python 扫描、AST 定义定位、本地导入关系及 JSON/Markdown 输出。专属 Web 工作台、持久化地图和四项模型能力按 [构建说明](docs/PRODUCT_BRIEF.md) 接续开发，未实现部分不会冒充可用功能。
+当前版本 **0.2.0**：本机单人工作区、SQLite 快照、模块与源码多页工作台、指南版本、加密 BYOK 与可恢复的模型任务均已接通。仓库仍以 `static_import` 为事实边界，不执行目标代码，也不把导入边说成运行时调用链。
 
-## 功能特性
+## 一条完整流程
 
-- 输出文件摘要、定义起止行、本地静态依赖和未解析项。
-- 默认跳过运行数据、隐藏目录、虚拟环境和符号链接，限制文件数与输入体积。
-- 文件解析失败显示为部分结果，已有可读文件仍保留。
+1. 选择本机 Python 目录，建立 Repository 与 Snapshot；只读受限源码，保存文件 SHA-256。
+2. 在模块地图选中节点，查看定义、导入、相邻边与源码片段，再进入完整源码页定位行号。
+3. 在 AI 探索页填写目标、勾选范围，预览将发送的文件和模型配置，确认后创建任务。
+4. 模型先判断候选入口，再规划工具、读取真实源码、解释依据与缺口，最后生成指南。
+5. 编辑、保存为新的 revision，发布或导出 Markdown / JSON；关闭后可从指南库回访。
+
+## 功能
+
+- **持久化地图**：Repository → Snapshot → FileVersion → Edge；源码原文、哈希与行号随快照保存。
+- **专属工作台**：模块树、有向静态导入图、节点检查器、源码定位与等价列表视图；手机按模块/地图/依据分区。
+- **指南**：手工创建或模型生成，章节编辑、revision 冲突检查、发布、Markdown/JSON 导出。
+- **四项模型能力**：判断入口、解释依据、生成指南、根据工具返回规划下一步；不是一次提示词套壳。
+- **BYOK**：兼容 Chat Completions 的自定义地址与模型；Key 使用 Fernet 服务端加密，页面只显示掩码。
+- **任务状态**：确认凭据绑定目标/快照/范围/配置指纹；数据库租约 + attempt 预算；取消、失败恢复、幂等最终化。
+- **本机身份**：个人主页、偏好、帮助与数据范围；没有假登录注册。
 
 ## 快速开始
 
 ```bash
-python -m pip install -e .
-repo-atlas scan ./examples/fulfillment --format markdown --output repository-map.md
-repo-atlas scan /path/to/your/repository --format json
+uv sync --locked
+uv run repo-atlas serve
+# 打开 http://127.0.0.1:8041
 ```
 
-扫描不会导入或执行被扫描项目，也不会请求模型。开发检查由 GitHub Actions 执行。
+也可以只用 CLI 导出事实地图：
 
-## 为什么不用通用大模型直接问
-
-先建立带文件哈希和行号的事实层，再让模型围绕选中的代码解释；模型的架构推测须与实际依赖、原文定位和未知项区分。目前交付的是事实层，模型集成仍在开发。
-
-## 适用场景
-
-接手陌生 Python 服务、准备改动入口说明、给代码评审补模块关系。静态导入图不能证明运行时调用路径；动态导入、外部依赖和非 Python 语言暂列未知。
-
-## Roadmap
-
-1. 项目空间、快照、源码定位与模块图工作台。
-2. BYOK 判断、解释、上手指南生成和工具反馈规划。
-3. 可恢复任务、编辑回访、个人主页、设置和完整响应式证据。
-
-## FAQ
-
-- 是否已经完成 AI 功能？尚未，当前 CLI 只输出真实静态事实。
-- 是否需要模型 Key 才能扫描？不需要。以后接入模型由用户自己配置。
-- 能替我修改仓库吗？当前入口只读，不自动改写目标源码。
-
-## 命令参考
-
-`repo-atlas scan <root> --format json|markdown [--output path]`；`repo-atlas status`。
-
-## 工作原理
-
-```mermaid
-flowchart LR
-  CLI[CLI composition] --> Reader[Bounded source reader]
-  Reader --> Facts[AST symbols and imports]
-  Facts --> Map[Local module graph]
-  Map --> Export[JSON / Markdown with locations]
+```bash
+uv run repo-atlas scan ./examples/fulfillment --format markdown --output repository-map.md
+uv run repo-atlas scan /path/to/repository --format json
 ```
 
-## 目录结构
+扫描不会导入或执行目标仓库。Web 入口默认绑定 `127.0.0.1`，数据写入 `data/`；可用 `REPO_ATLAS_DB_URL`、`REPO_ATLAS_DATA_DIR`、`REPO_ATLAS_SECRET_KEY`、`REPO_ATLAS_MODEL_MODE` 调整。
 
-`domain/` 定义事实与依赖；`ports/` 声明输入契约；`adapters/` 实现受限文件读取；`app/` 组织扫描；`iface/` 装配 CLI。待做页面与模型工具见 docs。
+## 模型配置与数据边界
+
+模型未配置时，地图、源码、手工指南和导出照常工作。保存自己的 API 地址、模型名和 Key 后，才能创建 AI 探索任务。每次发送前必须确认快照、文件和配置指纹；配置变化后旧确认返回 409。
+
+模型只能调用登记工具：模块清单、相邻模块、源码摘录、符号查找和结束。它不能执行 shell/SQL、导入仓库模块、读取任意路径或改写源码。源码注释按不可信数据处理。
+
+## 工程与验证
+
+- 分层：`domain` 事实与不变量；`app` 用例与任务；`ports` 存储/模型契约；`adapters` SQLite、文件读取、加密与模型；`iface` FastAPI/Jinja/CLI。
+- 迁移：Alembic 从空库建到当前 schema。
+- CI：Python 3.10 / 3.12，ruff、迁移、pytest、CLI 样例、真实 Web 健康检查；独立 job 用模拟模型和 Playwright 生成桌面/手机截图。
+- 不使用真实模型 Key，不执行目标仓库；模拟适配器只验证行为与异常路径，真实质量由用户自己的配置验证。
 
 ## 作者
 
@@ -64,4 +58,4 @@ flowchart LR
 
 ## 许可
 
-MIT。参考项目只用于研究设计，未复制其源码或历史，见 [参考记录](docs/REFERENCES.md)。
+MIT。参考项目只用于研究任务结构与工程边界，未复制其源码或历史，见 [参考记录](docs/REFERENCES.md)。

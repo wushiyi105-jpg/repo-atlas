@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}新建项目 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">NEW SNAPSHOT</p><h1>扫描一份代码</h1><p class="muted">只读取你明确选择的本机目录中的 Python 文件。</p></div>
+  <a class="button secondary" href="/app/repositories">返回项目库</a>
+</div>
+<div class="split-band">
+  <section class="panel panel-pad">
+    <form class="form" method="post" action="/app/repositories/new">
+      <div class="field"><label for="name">项目名称</label><input class="input" id="name" name="name" placeholder="例如：订单服务" maxlength="200"><span class="hint">留空时使用目录名。</span></div>
+      <div class="field"><label for="root_path">本机目录</label><input class="input mono" id="root_path" name="root_path" placeholder="D:\work\order-service" required><span class="hint">必须是本机可读目录；不会上传整仓，也不会执行里面的代码。</span></div>
+      <div class="button-row"><button class="button" type="submit">读取并建立快照</button><a class="button ghost" href="/app/repositories/new">清除</a></div>
+    </form>
+  </section>
+  <aside class="panel panel-pad">
+    <h3>读取边界</h3>
+    <div class="stack small muted">
+      <p>只收 <span class="mono">.py</span>，跳过 <span class="mono">.git / .venv / data / node_modules</span>、隐藏目录与符号链接。</p>
+      <p>默认上限 500 个文件、单文件 256 KiB、总计 8 MiB；超限会出现在“未读取”列表，不静默截断。</p>
+      <p>解析失败的文件保留在快照里，标明错误行；已有可读文件仍生成部分地图。</p>
+      <p>扫描结果写入 SQLite，源码原文与 SHA-256 随快照保存，供之后定位和回访。</p>
+    </div>
+  </aside>
+</div>
+{% endblock %}

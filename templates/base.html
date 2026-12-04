@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Repo Atlas{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Repo Atlas 首页">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>REPO <em>/</em> ATLAS</span>
+    </a>
+    <nav class="main-nav" aria-label="主导航">
+      <a href="/app" class="{{ 'active' if nav == 'workspace' else '' }}">工作台</a>
+      <a href="/app/repositories" class="{{ 'active' if nav == 'repositories' else '' }}">项目库</a>
+      <a href="/app/guides" class="{{ 'active' if nav == 'guides' else '' }}">指南</a>
+      <a href="/app/assistant" class="{{ 'active' if nav == 'assistant' else '' }}">AI 探索</a>
+    </nav>
+    <div class="top-actions">
+      <a class="quiet-link" href="/help">帮助</a>
+      <a class="avatar" href="/app/me" title="{{ preferences.display_name }}">{{ preferences.display_name[:1] }}</a>
+    </div>
+  </header>
+  {% if nav == 'workspace' or nav == 'projects' %}
+  <div class="subbar">
+    <span class="crumb">LOCAL WORKSPACE</span>
+    <span class="subbar-note">本机单人模式 · 只读源码 · 不执行目标仓库</span>
+  </div>
+  {% endif %}
+  <main id="main" class="{% block main_class %}page-shell{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    <div>
+      <span class="mono">REPO ATLAS / 0.2</span>
+      <span>静态事实与模型推测分开记录。</span>
+    </div>
+    <div>
+      <a href="/help">使用与数据范围</a>
+      <span>罗之之 · <a href="https://github.com/wushiyi105-jpg">@wushiyi105-jpg</a> · 15071889700</span>
+    </div>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

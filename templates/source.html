@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ selected.path }} — 源码{% endblock %}
+{% block content %}
+<div class="source-head">
+  <div>
+    <div class="breadcrumb"><a href="/app/repositories/{{ snapshot.repository_id }}">{{ snapshot.repository_name }}</a> / <a href="/app/snapshots/{{ snapshot.id }}/map?file={{ selected.id }}">地图</a> / SOURCE</div>
+    <h1 style="font-size:clamp(25px,3.6vw,40px)">{{ selected.path }}</h1>
+    <p class="mono small muted">{{ selected.line_count }} lines · sha256 {{ selected.sha256 }}</p>
+  </div>
+  <div class="button-row"><a class="button secondary" href="/app/snapshots/{{ snapshot.id }}/map?file={{ selected.id }}">返回地图</a><a class="button" href="/app/assistant?snapshot_id={{ snapshot.id }}">基于此快照探索</a></div>
+</div>
+<div class="symbol-list">
+  {% for symbol in selected.symbols %}<a href="#line-{{ symbol.line }}">{{ symbol.name }} :{{ symbol.line }}</a>{% endfor %}
+</div>
+<div class="code-reader" tabindex="0" aria-label="{{ selected.path }} 源码">
+  {% for line in source.lines %}<div class="line {{ 'focus' if loop.first else '' }}" id="line-{{ line.number }}"><span class="ln">{{ line.number }}</span><span class="src">{{ line.text }}</span></div>{% endfor %}
+</div>
+<p class="small muted" style="margin-top:14px">只读快照内容，不执行目标仓库。引用位置绑定该快照的 SHA-256；文件变化后请创建新快照。</p>
+{% endblock %}

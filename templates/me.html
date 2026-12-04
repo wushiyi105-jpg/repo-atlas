@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}我的工作区 — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">LOCAL PROFILE</p><h1>我的工作区</h1><p class="muted">首版是本机单人模式，没有假登录。这里保存只影响本机的名称与偏好。</p></div><a class="button secondary" href="/app/settings">设置</a></div>
+<div class="settings-grid">
+  <nav class="settings-nav"><a class="active" href="/app/me">个人主页</a><a href="/app/settings">偏好</a><a href="/app/settings/ai">模型与 Key</a><a href="/help">帮助与数据范围</a></nav>
+  <div class="settings-body">
+    <section class="panel panel-pad">
+      <div class="card-row"><div><h3>{{ preferences.display_name }}</h3><p class="muted small">本机身份 · 不对外共享</p></div><span class="avatar">{{ preferences.display_name[:1] }}</span></div>
+      <form class="form" method="post" action="/app/me" style="margin-top:20px">
+        <div class="field"><label for="display_name">本机名称</label><input class="input" id="display_name" name="display_name" value="{{ preferences.display_name }}" maxlength="80"><span class="hint">只用于本机页头和个人主页，不创建账户。</span></div>
+        <button class="button" type="submit">保存名称</button>
+      </form>
+    </section>
+    <section class="panel panel-pad" style="margin-top:16px"><h3>待续</h3>
+      {% for guide in guides %}<a class="def-item" href="/app/guides/{{ guide.id }}"><code>{{ guide.title|truncate(36) }}</code><span>rev {{ guide.current_revision }}</span></a>{% else %}<p class="small muted">暂无指南。</p>{% endfor %}
+    </section>
+  </div>
+</div>
+{% endblock %}

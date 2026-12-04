@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — Repo Atlas{% endblock %}
+{% block content %}
+<div class="error-page">
+  <p class="error-code">REQUEST / STOPPED</p>
+  <h1>{{ title }}</h1>
+  <p class="lede" style="margin-inline:auto">{{ message }}</p>
+  <div class="button-row" style="justify-content:center"><a class="button" href="/app">回到工作台</a><a class="button secondary" href="/help">查看帮助</a></div>
+</div>
+{% endblock %}

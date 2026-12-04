@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ guide.title }} — 指南{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="breadcrumb"><a href="/app/guides">指南</a> / {{ guide.id }}</div><h1 style="font-size:clamp(25px,3.5vw,38px)">{{ guide.title }}</h1><p class="mono small muted">Snapshot {{ guide.snapshot_id }} · revision {{ guide.current_revision }} · {{ guide.updated_at[:16] }}</p></div>
+  <div class="button-row"><a class="button secondary small" href="/app/guides/{{ guide.id }}/export?format=markdown">导出 Markdown</a><a class="button secondary small" href="/app/guides/{{ guide.id }}/export?format=json">导出 JSON</a>{% if snapshot %}<a class="button small" href="/app/snapshots/{{ snapshot.id }}/map">回到地图</a>{% endif %}</div>
+</div>
+{% if conflict %}<div class="notice error" style="margin-bottom:16px">{{ conflict }}。已显示服务器上的最新版本；请复制本次修改后重试。</div>{% endif %}
+<div class="guide-shell">
+  <form method="post" action="/app/guides/{{ guide.id }}/save" class="guide-paper">
+    <input type="hidden" name="revision" value="{{ guide.current_revision }}">
+    <p class="meta">EDITABLE GUIDE / SNAPSHOT {{ guide.snapshot_id }}</p>
+    <div class="field" style="margin-bottom:22px"><label for="title" style="color:#5c675f">标题</label><input class="guide-editor" id="title" name="title" value="{{ guide.title }}" maxlength="240"></div>
+    <p class="small" style="color:#6d766e">目标：{{ guide.goal or '未填写' }}</p>
+    {% for section in guide.sections %}
+    <section class="guide-section">
+      <label class="label" for="heading-{{ loop.index }}" style="color:#7a8177">章节 {{ loop.index }}</label>
+      <input class="guide-editor" id="heading-{{ loop.index }}" name="heading" value="{{ section.heading }}" style="font-family:var(--serif);font-size:22px;margin:6px 0 10px">
+      <textarea class="guide-editor" name="body" rows="5">{{ section.body }}</textarea>
+      <div style="margin-top:9px">{% for ref in section.refs %}<a class="ref" href="/app/snapshots/{{ guide.snapshot_id }}/files/{{ ref.file_id if ref.file_id else '' }}?line={{ ref.start_line }}">{{ ref.path }}:{{ ref.start_line }}–{{ ref.end_line }} · {{ ref.sha256[:7] if ref.sha256 else '' }}</a>{% endfor %}</div>
+    </section>
+    {% endfor %}
+    <div class="button-row" style="margin-top:24px;position:sticky;bottom:0;background:#f5f1e7;padding:12px 0;border-top:1px solid #d9d2c1">
+      <button class="button" type="submit" name="status" value="draft">保存草稿</button>
+      <button class="button secondary" type="submit" name="status" value="published" style="color:#24453d;border-color:#7ca99c">发布这一版</button>
+    </div>
+  </form>
+  <aside class="guide-aside">
+    <div class="panel"><div class="panel-pad">
+      <h3>版本与来源</h3>
+      <p class="small muted">当前 revision {{ guide.current_revision }}。保存会创建新 revision；旧版本保留在数据库，不覆盖历史。</p>
+      <div class="divider"></div>
+      <p class="small muted">每条引用绑定快照和文件 SHA-256。若文件已变化，请创建新快照，不要在当前行号上显示新内容。</p>
+      <div class="divider"></div>
+      <p class="tiny muted">静态导入关系不证明运行时调用路径。模型生成的推测需要在目标仓库测试中核实。</p>
+    </div></div>
+  </aside>
+</div>
+{% endblock %}

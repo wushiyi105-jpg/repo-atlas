@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ repo.name }} — Repo Atlas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">REPOSITORY / {{ repo.id|short(10) }}</p><h1>{{ repo.name }}</h1><p class="mono small muted">{{ repo.root_path }}</p></div>
+  <div class="button-row">{% if latest %}<a class="button" href="/app/snapshots/{{ latest.id }}/map">打开最新地图</a>{% endif %}<form method="post" action="/app/repositories/{{ repo.id }}/snapshots" class="inline-form"><button class="button secondary" type="submit">重新扫描新快照</button></form></div>
+</div>
+<div class="dash-grid">
+  <section class="panel">
+    <div class="wb-head"><span class="mono">SNAPSHOT TIMELINE</span><span class="small muted">{{ snapshots|length }} versions</span></div>
+    <div class="panel-pad stack">
+      {% for snapshot in snapshots %}
+      <a class="card" href="/app/snapshots/{{ snapshot.id }}/map">
+        <div class="card-row"><h3>{{ snapshot.label }}</h3>{% if loop.first %}<span class="badge ok">最新</span>{% else %}<span class="badge">历史</span>{% endif %}</div>
+        <div class="card-meta"><span class="mono">{{ snapshot.id }}</span><span>{{ snapshot.created_at[:16] }}</span><span>{{ snapshot.module_count }} modules</span><span>{{ snapshot.edge_count }} edges</span></div>
+      </a>
+      {% else %}<p class="muted">还没有快照。</p>{% endfor %}
+    </div>
+  </section>
+  <aside class="stack">
+    <section class="panel panel-pad"><h3>来源</h3><p class="mono small muted" style="overflow-wrap:anywhere">{{ repo.root_path }}</p><div class="divider"></div><p class="small muted">重新扫描会新增快照并保留旧版本。旧指南继续引用建立时的文件哈希与行号。</p></section>
+    {% if latest %}<section class="panel panel-pad"><h3>当前规模</h3><div class="stat-grid" style="grid-template-columns:1fr 1fr;margin:14px 0 0"><div class="stat"><strong>{{ latest.module_count }}</strong><span>模块</span></div><div class="stat"><strong>{{ latest.edge_count }}</strong><span>导入边</span></div></div></section>{% endif %}
+  </aside>
+</div>
+{% endblock %}
