@@ -18,6 +18,7 @@
       <input class="guide-editor" id="heading-{{ loop.index }}" name="heading" value="{{ section.heading }}" style="font-family:var(--serif);font-size:22px;margin:6px 0 10px">
       <textarea class="guide-editor" name="body" rows="5">{{ section.body }}</textarea>
       <div style="margin-top:9px">{% for ref in section.refs %}<a class="ref" href="/app/snapshots/{{ guide.snapshot_id }}/files/{{ ref.file_id if ref.file_id else '' }}?line={{ ref.start_line }}">{{ ref.path }}:{{ ref.start_line }}–{{ ref.end_line }} · {{ ref.sha256[:7] if ref.sha256 else '' }}</a>{% endfor %}</div>
+      {% if section.unverified %}<div class="notice warn small" style="margin-top:10px"><strong>待核实引用</strong>{% for item in section.unverified %}<div><code>{{ item.path }}:{{ item.start_line }}–{{ item.end_line }}</code> · {{ item.reason }}</div>{% endfor %}</div>{% endif %}
     </section>
     {% endfor %}
     <div class="button-row" style="margin-top:24px;padding-top:12px;border-top:1px solid #d9d2c1">

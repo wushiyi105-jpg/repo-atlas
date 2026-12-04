@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
@@ -33,7 +34,11 @@ def create_project(client) -> str:
                            follow_redirects=True)
     assert response.status_code == 200
     repo = client.app.state.store.list_repositories()[0]
-    return repo.latest_snapshot_id
+    assert repo.root_path == str(Path(client.repo_path).resolve())
+    snapshot_id = repo.latest_snapshot_id
+    paths = {item.path for item in client.app.state.store.list_files(snapshot_id)}
+    assert paths == {"main.py", "shop/__init__.py", "shop/inventory.py", "shop/orders.py"}
+    return snapshot_id
 
 
 def test_landing_and_project_creation(client):
@@ -135,3 +140,36 @@ def test_mock_model_task_generates_guide_with_tool_observations(client):
     assert guide is not None
     assert guide.sections
     assert any(section.get("refs") for section in guide.sections)
+
+
+def test_form_imports_two_selected_projects_without_workdir_fallback(client, tmp_path):
+    first = tmp_path / "first-project"
+    second = tmp_path / "second-project"
+    first.mkdir()
+    second.mkdir()
+    (first / "first_only.py").write_text("FIRST_UNIQUE = 'first-project-file'\n", encoding="utf-8")
+    (second / "second_only.py").write_text("SECOND_UNIQUE = 'second-project-file'\n", encoding="utf-8")
+    for name, path, _unique in [
+        ("First", first, "first-project-file"),
+        ("Second", second, "second-project-file"),
+    ]:
+        response = client.post("/app/repositories/new", data={"name": name, "root_path": f"  {path}  "},
+                               follow_redirects=True)
+        assert response.status_code == 200, response.text
+        assert name in response.text
+    repos = client.app.state.store.list_repositories()
+    assert {repo.name for repo in repos} == {"First", "Second"}
+    assert {repo.root_path for repo in repos} == {str(first.resolve()), str(second.resolve())}
+    expected_text = {"First": "first-project-file", "Second": "second-project-file"}
+    for repo in repos:
+        files = client.app.state.store.list_files(repo.latest_snapshot_id)
+        assert len(files) == 1
+        assert files[0].path in {"first_only.py", "second_only.py"}
+        assert "repo_atlas/" not in files[0].path
+        assert expected_text[repo.name] in files[0].text
+    before = len(repos)
+    invalid = client.post("/app/repositories/new", data={"name": "Empty", "root_path": "   "},
+                          follow_redirects=True)
+    assert invalid.status_code == 422
+    assert "请填写本机目录" in invalid.text
+    assert len(client.app.state.store.list_repositories()) == before

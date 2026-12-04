@@ -5,9 +5,10 @@
 <div class="task-head">
   <div><div class="breadcrumb"><a href="/app/tasks">任务</a> / {{ task.id }}</div><h1 style="font-size:clamp(25px,3.5vw,38px)">{{ task.goal }}</h1><p class="mono small muted">Snapshot {{ task.snapshot_id }} · {{ task.created_at[:19] }}</p></div>
   <div class="button-row">
-    <span class="badge {{ 'ok' if task.status == 'completed' else 'bad' if task.status == 'failed' else 'warn' if task.status in ['cancel_requested','cancelled'] else 'info' }}">{{ format_status.get(task.status, task.status) }}</span>
-    {% if task.status in ['queued','running','cancel_requested'] %}<form method="post" action="/app/tasks/{{ task.id }}/cancel" class="inline-form"><button class="button danger small" type="submit">取消任务</button></form>{% endif %}
-    {% if task.status in ['failed','paused'] and task.attempts < task.max_attempts %}<form method="post" action="/app/tasks/{{ task.id }}/resume" class="inline-form"><button class="button small" type="submit">恢复任务</button></form>{% endif %}
+    <span class="badge {{ 'ok' if task.status == 'completed' else 'bad' if task.status == 'failed' else 'warn' if task.status in ['cancel_requested','cancelled','awaiting_confirmation'] else 'info' }}">{{ format_status.get(task.status, task.status) }}</span>
+    {% if task.status in ['queued','running','cancel_requested','awaiting_confirmation'] %}<form method="post" action="/app/tasks/{{ task.id }}/cancel" class="inline-form"><button class="button danger small" type="submit">取消任务</button></form>{% endif %}
+    {% if needs_reconfirmation and task.status not in ['completed','cancelled'] %}<form method="post" action="/app/tasks/{{ task.id }}/reconfirm" class="inline-form"><button class="button small" type="submit">重新确认配置</button></form>{% endif %}
+    {% if can_resume %}<form method="post" action="/app/tasks/{{ task.id }}/resume" class="inline-form"><button class="button small" type="submit">恢复任务</button></form>{% endif %}
     {% if guide %}<a class="button small" href="/app/guides/{{ guide.id }}">打开指南</a>{% endif %}
   </div>
 </div>
@@ -23,7 +24,10 @@
     <section class="panel panel-pad">
       <div class="card-row"><h3>执行状态</h3><span class="mono small">attempt {{ task.attempts }} / {{ task.max_attempts }}</span></div>
       <p class="muted small">当前阶段：{{ task.step }} · 租约 {{ '持有' if task.lease_owner else '未占用' }}{% if task.lease_owner %}（{{ task.lease_owner[:8] }}）{% endif %}</p>
+      <p class="mono tiny muted">模型请求 {{ task.model_attempts }} 次 · 成功 {{ task.model_successes }} 次 · 截止 {{ task.deadline_at|int }}</p>
       {% if task.error %}<div class="notice error">{{ task.error }}</div>{% endif %}
+      {% if resume_error %}<div class="notice error">{{ resume_error }}</div>{% endif %}
+      {% if needs_reconfirmation and task.status not in ['completed','cancelled'] %}<div class="notice warn">已确认配置与当前模型配置不一致。重新确认前不会向新地址发送目标、源码或工具结果。</div>{% endif %}
       {% if task.status == 'failed' and task.attempts >= task.max_attempts %}<div class="notice warn">尝试次数已用完。整理目标或范围后新建任务，不会继续自动重试。</div>{% endif %}
     </section>
 
@@ -31,8 +35,9 @@
       <h3>步骤与工具观察</h3>
       <div class="timeline" style="margin-top:18px">
         {% for obs in checkpoint.get('observations', []) %}
-        <div class="timeline-item done"><strong>{{ obs.tool }}</strong><p>{{ obs.reason or '模型选择此工具' }}</p>
-          <details><summary class="small muted">查看真实返回</summary><pre class="obs">{{ obs.result|tojson(indent=2) }}</pre></details>
+        <div class="timeline-item {{ 'done' if obs.ok else '' }}"><strong>{{ obs.tool }}{% if not obs.ok %} · 工具拒绝{% endif %}</strong><p>{{ obs.reason or '模型选择此工具' }}</p>
+          {% if obs.ok %}<details><summary class="small muted">查看真实返回</summary><pre class="obs">{{ obs.result|tojson(indent=2) }}</pre></details>
+          {% else %}<div class="notice error small">来源 {{ obs.source or 'tool' }}：{{ obs.error }}</div>{% endif %}
         </div>
         {% else %}<p class="muted small">任务尚未产生工具观察。</p>{% endfor %}
         {% if checkpoint.get('judge') %}<div class="timeline-item done"><strong>入口判断</strong><p>{{ checkpoint.judge.candidates|length }} 个候选，依据来自当前快照。</p></div>{% endif %}

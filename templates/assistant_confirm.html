@@ -2,8 +2,8 @@
 {% block title %}确认发送范围 — Repo Atlas{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><p class="eyebrow">CONFIRMATION / {{ confirmation.id|short(12) }}</p><h1>确认这次发送</h1><p class="muted">本页是发送前的最后一步，凭据绑定目标、快照、文件和模型配置指纹。</p></div>
-  <a class="button secondary" href="/app/assistant?snapshot_id={{ snapshot.id }}">返回修改</a>
+  <div><p class="eyebrow">CONFIRMATION / {{ confirmation.id|short(12) }}</p><h1>{{ '重新确认后继续' if reconfirm else '确认这次发送' }}</h1><p class="muted">本页是发送前的最后一步，凭据绑定目标、快照、文件、模型配置与页面配置指纹。</p></div>
+  <a class="button secondary" href="{{ '/app/tasks/' + confirmation.task_id if reconfirm else '/app/assistant?snapshot_id=' + snapshot.id }}">返回</a>
 </div>
 <div class="split-band">
   <section class="panel panel-pad">
@@ -13,11 +13,14 @@
     </div>
     <div class="setting-block"><span class="label">模型配置</span>
       {% if config %}<p class="mono small">{{ config.base_url }} · {{ config.model }} · {{ config.key_hint or '无 Key' }}</p>{% else %}<p class="notice warn">尚未保存模型配置。确认后任务会失败在模型调用前，可保存配置后恢复；不会发出请求。</p>{% endif %}
-      <p class="tiny muted">配置指纹 {{ config_fingerprint[:20] }}… · 凭据 15 分钟内有效，只能使用一次。配置变化会导致 409，需要重新预览。</p>
+      <p class="tiny muted">配置指纹 {{ config_fingerprint[:20] }}… · 凭据 15 分钟内有效，只能使用一次。页面指纹、当前配置或凭据任一变化都会 409，不会沿用旧配置发送。</p>
     </div>
     <div class="button-row">
-      <form method="post" action="/app/assistant/confirm/{{ confirmation.id }}" class="inline-form"><button class="button" type="submit">确认并创建任务</button></form>
-      <a class="button secondary" href="/app/assistant?snapshot_id={{ snapshot.id }}">取消</a>
+      <form method="post" action="/app/assistant/confirm/{{ confirmation.id }}" class="inline-form">
+        <input type="hidden" name="page_fingerprint" value="{{ config_fingerprint }}">
+        <button class="button" type="submit">{{ '确认并继续任务' if reconfirm else '确认并创建任务' }}</button>
+      </form>
+      <a class="button secondary" href="{{ '/app/tasks/' + confirmation.task_id if reconfirm else '/app/assistant?snapshot_id=' + snapshot.id }}">取消</a>
     </div>
   </section>
   <aside class="stack">

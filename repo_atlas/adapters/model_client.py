@@ -6,32 +6,31 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 import httpx
 
+from repo_atlas.domain.errors import ModelFailure
+from repo_atlas.ports.models import ModelConfig, ModelPort
+
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
+PROMPT_FILES = {
+    "plan": "planner.md",
+    "judge": "judge.md",
+    "explain": "explain.md",
+    "generate": "generate.md",
+}
 
 
-class ModelFailure(Exception):
-    pass
-
-
-@dataclass(frozen=True)
-class ModelConfig:
-    base_url: str
-    model: str
-    key: str
-
-
-class ModelAdapter(Protocol):
-    def respond(self, capability: str, context: dict, config: ModelConfig) -> dict: ...
-
-
-def _prompt(name: str) -> str:
-    return (PROMPTS / f"{name}.md").read_text(encoding="utf-8")
+def _prompt(capability: str) -> str:
+    filename = PROMPT_FILES.get(capability)
+    if not filename:
+        raise ModelFailure(f"未登记的模型能力：{capability}")
+    path = PROMPTS / filename
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ModelFailure(f"模型提示词缺失：{filename}") from exc
 
 
 def _json_object(text: str) -> dict:
@@ -117,11 +116,16 @@ class MockModel:
 
     def _plan(self, context: dict) -> dict:
         observations = context.get("observations", [])
-        has_inventory = any(item.get("tool") == "list_modules" for item in observations)
+        has_inventory = any(item.get("tool") == "list_modules" and item.get("ok") and not item.get("empty")
+                            for item in observations)
         if not has_inventory:
             return {"action": "list_modules", "args": {"prefix": ""}, "reason": "先读取有界模块清单"}
         reads = self._read_observations(context)
         candidates = context.get("judge", {}).get("candidates", [])
+        failed_read = any(item.get("tool") == "read_excerpt" and not item.get("ok") for item in observations)
+        if candidates and failed_read and not reads:
+            return {"action": "find_symbols", "args": {"query": "cancel"},
+                    "reason": "上一条读取被工具拒绝，改用符号检索定位可读入口"}
         if candidates and not reads:
             candidate = candidates[0]
             return {
@@ -211,7 +215,7 @@ class MockModel:
         }
 
 
-def build_model(mode: str) -> ModelAdapter:
+def build_model(mode: str) -> ModelPort:
     if mode == "mock":
         return MockModel()
     if mode == "mock_fail_once":

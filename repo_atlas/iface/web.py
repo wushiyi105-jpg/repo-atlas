@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
+import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, Request
+from fastapi import BackgroundTasks, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -14,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from repo_atlas.adapters.db import Base, SqlStore, make_engine
 from repo_atlas.adapters.filesystem import LocalSourceReader
+from repo_atlas.adapters.model_client import build_model
 from repo_atlas.adapters.security import SecretBox
 from repo_atlas.app.assistant import AssistantService
 from repo_atlas.app.catalog import CatalogService
@@ -35,6 +37,7 @@ templates.env.filters["short"] = _short
 templates.env.globals["format_status"] = {
     "queued": "排队中", "running": "执行中", "completed": "已完成", "failed": "失败",
     "cancelled": "已取消", "cancel_requested": "正在取消", "paused": "已暂停",
+    "awaiting_confirmation": "待重新确认",
 }
 
 
@@ -93,9 +96,12 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
     secrets = SecretBox(settings.secret_key, settings.data_dir)
     catalog = CatalogService(store, LocalSourceReader())
     guides = GuideService(store)
-    assistant = AssistantService(store, secrets, settings.model_mode, settings.confirmation_ttl_seconds,
-                                 settings.max_model_calls, model=model)
-    app = FastAPI(title="Repo Atlas", version="0.2.0")
+    assistant = AssistantService(store, secrets, model or build_model(settings.model_mode),
+                                 model_mode=settings.model_mode,
+                                 confirmation_ttl=settings.confirmation_ttl_seconds,
+                                 max_model_calls=settings.max_model_calls,
+                                 task_deadline_seconds=settings.task_deadline_seconds)
+    app = FastAPI(title="Repo Atlas", version="0.3.0")
     app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
     app.state.store = store
     app.state.assistant = assistant
@@ -126,7 +132,7 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
             stats = {"modules": len(files), "edges": len(edges),
                      "snapshots": sum(repo.snapshot_count for repo in repos)}
         else:
-            sample = build_snapshot(LocalSourceReader().read(str(catalog.sample_root())).sources)
+            sample = build_snapshot(catalog.reader.read(str(catalog.sample_root())).sources)
             stats = {"modules": len(sample.modules), "edges": len(sample.edges), "snapshots": 0}
             graph = {"nodes": [], "lines": [], "width": 620, "height": 300, "truncated": False}
         return render(request, "landing.html", {"repos": repos, "snapshot": snapshot, "graph": graph,
@@ -150,7 +156,7 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
         return render(request, "repository_new.html", {"nav": "repositories"})
 
     @app.post("/app/repositories/new")
-    def create_repository(request: Request, name: str = "", root_path: str = "") -> Response:
+    def create_repository(request: Request, name: str = Form(""), root_path: str = Form("")) -> Response:
         try:
             repo, _snapshot = catalog.create_repository(name, root_path)
         except DomainError as exc:
@@ -249,9 +255,10 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
         })
 
     @app.post("/app/assistant/confirm/{confirmation_id}")
-    def assistant_confirm(request: Request, confirmation_id: str, background: BackgroundTasks) -> Response:
+    async def assistant_confirm(request: Request, confirmation_id: str, background: BackgroundTasks) -> Response:
+        form = await request.form()
         try:
-            task = assistant.confirm(confirmation_id)
+            task = assistant.confirm(confirmation_id, str(form.get("page_fingerprint", "")))
         except TaskConflict as exc:
             return error(request, str(exc), 409, "需要重新确认")
         except DomainError as exc:
@@ -271,9 +278,18 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
         snapshot = store.get_snapshot(task.snapshot_id)
         guide = store.get_guide(task.result_guide_id) if task.result_guide_id else None
         files = [item for item in store.list_files(task.snapshot_id) if item.id in set(task.scope)]
-        return render(request, "task_detail.html", {"task": task, "snapshot": snapshot, "guide": guide,
-                                                    "files": files,
-                                                    "checkpoint": task.checkpoint, "nav": "assistant"})
+        needs_reconfirmation = assistant.needs_reconfirmation(task)
+        can_resume = (
+            task.status in {"failed", "paused"} and not needs_reconfirmation
+            and task.attempts < task.max_attempts
+        ) or (
+            task.status == "running" and task.lease_until < time.time() and task.attempts < task.max_attempts
+        )
+        return render(request, "task_detail.html", {
+            "task": task, "snapshot": snapshot, "guide": guide, "files": files,
+            "checkpoint": task.checkpoint, "needs_reconfirmation": needs_reconfirmation,
+            "can_resume": can_resume, "nav": "assistant",
+        })
 
     @app.get("/api/tasks/{task_id}")
     def task_api(task_id: str) -> JSONResponse:
@@ -282,6 +298,7 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
             return JSONResponse({"error": "not_found"}, status_code=404)
         return JSONResponse({"id": task.id, "status": task.status, "step": task.step,
                              "attempts": task.attempts, "error": task.error,
+                             "model_attempts": task.model_attempts, "model_successes": task.model_successes,
                              "guide_id": task.result_guide_id})
 
     @app.post("/app/tasks/{task_id}/cancel")
@@ -296,12 +313,38 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
     def task_resume(request: Request, task_id: str, background: BackgroundTasks) -> Response:
         try:
             resumed = assistant.resume(task_id)
+        except TaskConflict as exc:
+            task = store.get_task(task_id)
+            if not task:
+                return error(request, "任务不存在。", 404, "找不到任务")
+            return render(request, "task_detail.html", {
+                "task": task, "snapshot": store.get_snapshot(task.snapshot_id),
+                "guide": store.get_guide(task.result_guide_id) if task.result_guide_id else None,
+                "files": [item for item in store.list_files(task.snapshot_id) if item.id in set(task.scope)],
+                "checkpoint": task.checkpoint, "needs_reconfirmation": assistant.needs_reconfirmation(task),
+                "can_resume": False, "resume_error": str(exc), "nav": "assistant",
+            }, 409)
         except DomainError as exc:
             return error(request, str(exc), 404, "找不到任务")
         if not resumed:
             return error(request, "该任务不可恢复：可能已结束、已取消或已用完尝试次数。", 409, "无法恢复")
         background.add_task(assistant.run, task_id)
         return RedirectResponse(f"/app/tasks/{task_id}", status_code=303)
+
+    @app.post("/app/tasks/{task_id}/reconfirm")
+    def task_reconfirm(request: Request, task_id: str) -> Response:
+        try:
+            confirmation = assistant.create_reconfirmation(task_id)
+        except DomainError as exc:
+            return error(request, str(exc), 409, "无法重新确认")
+        snapshot = store.get_snapshot(confirmation.snapshot_id)
+        selected = [item for item in store.list_files(confirmation.snapshot_id)
+                    if item.id in set(confirmation.scope)]
+        return render(request, "assistant_confirm.html", {
+            "snapshot": snapshot, "confirmation": confirmation, "selected": selected,
+            "config": store.get_ai_config(), "config_fingerprint": assistant.config_fingerprint(),
+            "reconfirm": True, "nav": "assistant",
+        })
 
     @app.get("/app/guides", response_class=HTMLResponse)
     def guide_list(request: Request) -> HTMLResponse:

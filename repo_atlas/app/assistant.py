@@ -6,35 +6,46 @@ import time
 import uuid
 from dataclasses import asdict
 
-from repo_atlas.adapters.model_client import ModelAdapter, ModelConfig, ModelFailure, build_model
-from repo_atlas.adapters.security import SecretBox
 from repo_atlas.app.guides import GuideService
-from repo_atlas.domain.errors import NotFound, TaskConflict, ValidationFailure
+from repo_atlas.domain.errors import (
+    BudgetExceeded,
+    ConfigChanged,
+    DeadlineExceeded,
+    ModelFailure,
+    NotFound,
+    TaskConflict,
+    ValidationFailure,
+)
 from repo_atlas.domain.records import AIConfigRecord, ConfirmationRecord, TaskRecord
+from repo_atlas.ports.models import ModelConfig, ModelPort
+from repo_atlas.ports.secrets import SecretCodec
 from repo_atlas.ports.store import Store
 
 
 class ToolExecutionError(RuntimeError):
-    pass
+    """A registered tool rejected its arguments or source scope."""
 
 
 class AssistantService:
-    def __init__(self, store: Store, secrets: SecretBox, model_mode: str, confirmation_ttl: int = 900,
-                 max_model_calls: int = 8, model: ModelAdapter | None = None) -> None:
+    def __init__(self, store: Store, secrets: SecretCodec, model: ModelPort, *, model_mode: str = "live",
+                 confirmation_ttl: int = 900, max_model_calls: int = 8,
+                 task_deadline_seconds: int = 600, lease_seconds: int = 180) -> None:
         self.store = store
         self.secrets = secrets
+        self.model = model
         self.model_mode = model_mode
         self.confirmation_ttl = confirmation_ttl
         self.max_model_calls = max_model_calls
-        self.model = model or build_model(model_mode)
+        self.task_deadline_seconds = task_deadline_seconds
+        self.lease_seconds = lease_seconds
         self.guides = GuideService(store)
 
     # -- model settings --------------------------------------------------
     def config_fingerprint(self, config: AIConfigRecord | None = None) -> str:
         config = config if config is not None else self.store.get_ai_config()
         if not config:
-            return SecretBox.fingerprint("", "", "")
-        return SecretBox.fingerprint(config.base_url, config.model, config.encrypted_key)
+            return self.secrets.fingerprint("", "", "")
+        return self.secrets.fingerprint(config.base_url, config.model, config.encrypted_key)
 
     def save_config(self, base_url: str, model: str, api_key: str) -> AIConfigRecord:
         if not base_url.startswith(("http://", "https://")):
@@ -42,7 +53,7 @@ class AssistantService:
         if not model.strip():
             raise ValidationFailure("请填写模型名")
         encrypted = self.secrets.encrypt(api_key.strip()) if api_key.strip() else ""
-        hint = SecretBox.hint(api_key.strip()) if api_key.strip() else ""
+        hint = self.secrets.hint(api_key.strip()) if api_key.strip() else ""
         return self.store.save_ai_config(base_url, model, encrypted, hint)
 
     def test_connection(self) -> str:
@@ -55,11 +66,14 @@ class AssistantService:
         if not config or not config.encrypted_key:
             raise ValidationFailure("先保存模型地址、模型名和 Key")
         key = self.secrets.decrypt(config.encrypted_key)
+        destination = f"{config.base_url} · {config.model}"
         try:
             self.model.respond("plan", {"goal": "connection test", "observations": []},
                                ModelConfig(config.base_url, config.model, key))
-        except ModelFailure as exc:
-            raise ValidationFailure(f"连接测试失败：{exc}") from exc
+        except (ModelFailure, ValidationFailure) as exc:
+            raise ValidationFailure(f"连接测试失败（{destination}）：{exc}") from exc
+        except Exception as exc:
+            raise ValidationFailure(f"连接测试失败（{destination}）：{type(exc).__name__}") from exc
         self.store.mark_ai_verified()
         return "模型返回了可解析的 JSON。真实质量仍需用你的代码范围自行验证。"
 
@@ -72,7 +86,8 @@ class AssistantService:
         return ModelConfig(config.base_url, config.model, self.secrets.decrypt(config.encrypted_key))
 
     # -- confirmation ----------------------------------------------------
-    def create_confirmation(self, snapshot_id: str, goal: str, scope: list[str]) -> ConfirmationRecord:
+    def create_confirmation(self, snapshot_id: str, goal: str, scope: list[str],
+                            task_id: str = "") -> ConfirmationRecord:
         goal = goal.strip()
         if not goal:
             raise ValidationFailure("请写清要改什么")
@@ -83,9 +98,22 @@ class AssistantService:
         if not selected:
             raise ValidationFailure("至少选择一个代码范围")
         return self.store.create_confirmation(goal, snapshot_id, selected, self.config_fingerprint(),
-                                              time.time() + self.confirmation_ttl)
+                                              time.time() + self.confirmation_ttl, task_id=task_id)
 
-    def confirm(self, confirmation_id: str) -> TaskRecord:
+    def needs_reconfirmation(self, task: TaskRecord) -> bool:
+        return not task.config_fingerprint or task.config_fingerprint != self.config_fingerprint()
+
+    def create_reconfirmation(self, task_id: str) -> ConfirmationRecord:
+        task = self.store.get_task(task_id)
+        if not task:
+            raise NotFound("任务不存在")
+        if task.status in {"completed", "cancelled"}:
+            raise TaskConflict("已结束或已取消的任务不需要重新确认配置")
+        if not self.needs_reconfirmation(task):
+            raise TaskConflict("任务当前配置与已确认版本一致，不需要重新确认")
+        return self.create_confirmation(task.snapshot_id, task.goal, list(task.scope), task_id=task.id)
+
+    def confirm(self, confirmation_id: str, page_fingerprint: str = "") -> TaskRecord:
         confirmation = self.store.get_confirmation(confirmation_id)
         if not confirmation:
             raise NotFound("确认凭据不存在")
@@ -93,17 +121,40 @@ class AssistantService:
             raise TaskConflict("该确认凭据已经使用")
         if confirmation.expires_at < time.time():
             raise TaskConflict("确认已过期，请重新预览范围")
-        if confirmation.config_fingerprint != self.config_fingerprint():
+        current = self.config_fingerprint()
+        if page_fingerprint and page_fingerprint != current:
+            raise TaskConflict("页面上的模型配置已经不是当前配置，请刷新后重新确认")
+        if confirmation.config_fingerprint != current:
             raise TaskConflict("模型配置已变化，请重新确认来源、范围和配置")
         if not self.store.consume_confirmation(confirmation_id):
             raise TaskConflict("该确认凭据已被其他请求使用")
-        return self.store.create_task(confirmation.snapshot_id, confirmation.goal, confirmation.scope, 3)
+        deadline = time.time() + self.task_deadline_seconds
+        if confirmation.task_id:
+            task = self.store.get_task(confirmation.task_id)
+            if not task:
+                raise NotFound("待重新确认的任务不存在")
+            if task.snapshot_id != confirmation.snapshot_id or task.scope != confirmation.scope:
+                raise TaskConflict("任务的范围已变化，请重新预览")
+            if task.status not in {"awaiting_confirmation", "failed", "paused"}:
+                raise TaskConflict("任务当前状态不能通过重新确认继续")
+            if not self.store.requeue_after_confirmation(task.id, current, deadline):
+                raise TaskConflict("任务未能重新排队，请刷新任务状态")
+            refreshed = self.store.get_task(task.id)
+            assert refreshed is not None
+            return refreshed
+        return self.store.create_task(confirmation.snapshot_id, confirmation.goal, confirmation.scope, 3,
+                                      config_fingerprint=current, deadline_at=deadline)
 
     # -- task execution --------------------------------------------------
     def run(self, task_id: str) -> None:
         owner = uuid.uuid4().hex
         now = time.time()
-        if not self.store.acquire_task(task_id, owner, now, now + 180):
+        current = self.store.get_task(task_id)
+        if not current:
+            return
+        deadline = now + self.task_deadline_seconds if not current.deadline_at else 0.0
+        if not self.store.acquire_task(task_id, owner, now, now + self.lease_seconds,
+                                       deadline_at=deadline):
             return
         task = self.store.get_task(task_id)
         if not task:
@@ -112,13 +163,23 @@ class AssistantService:
         checkpoint.setdefault("phase", "inventory")
         checkpoint.setdefault("observations", [])
         checkpoint.setdefault("model_calls", 0)
+        checkpoint.setdefault("model_attempts", 0)
         try:
             self._execute(task, owner, checkpoint)
-        except Exception as exc:  # the error is persisted and resumable
+        except ConfigChanged as exc:
+            latest = self.store.get_task(task_id)
+            paused = dict(latest.checkpoint or {}) if latest else checkpoint
+            self.store.pause_for_config(task_id, owner, paused, str(exc))
+        except (BudgetExceeded, DeadlineExceeded) as exc:
+            self.store.fail_task(task_id, owner, str(exc))
+        except Exception as exc:
             if self.store.task_cancelled(task_id):
                 self.store.cancel_task(task_id)
             else:
-                message = str(exc) if isinstance(exc, (ModelFailure, ValidationFailure, ToolExecutionError)) else f"{type(exc).__name__}: {exc}"
+                if isinstance(exc, (ModelFailure, ValidationFailure, ToolExecutionError, TaskConflict)):
+                    message = str(exc)
+                else:
+                    message = f"{type(exc).__name__}: {exc}"
                 self.store.fail_task(task_id, owner, message)
 
     def _check_cancel(self, task_id: str) -> None:
@@ -126,17 +187,35 @@ class AssistantService:
             raise TaskConflict("任务已取消")
 
     def _call(self, task: TaskRecord, owner: str, checkpoint: dict, capability: str, context: dict) -> dict:
-        calls = int(checkpoint.get("model_calls", 0))
-        if calls >= self.max_model_calls:
-            raise TaskConflict("模型调用达到预算上限")
+        now = time.time()
+        if task.deadline_at and now >= task.deadline_at:
+            raise DeadlineExceeded("任务总截止时间已到，未发出新的模型请求")
+        if not task.config_fingerprint or task.config_fingerprint != self.config_fingerprint():
+            raise ConfigChanged("模型配置已变化；任务已停在待重新确认，未向新配置发送任何内容")
         self._check_cancel(task.id)
-        if not self.store.holds_lease(task.id, owner, time.time()):
+        if not self.store.holds_lease(task.id, owner, now):
             raise TaskConflict("任务租约已失效，停止外部调用")
+        lease_until = now + self.lease_seconds
+        if task.deadline_at:
+            lease_until = min(lease_until, task.deadline_at)
+        if not self.store.renew_lease(task.id, owner, now, lease_until):
+            raise TaskConflict("任务租约无法续期，停止外部调用")
+        if not self.store.reserve_model_attempt(task.id, owner, now, self.max_model_calls):
+            raise BudgetExceeded("模型调用预算或总截止时间已到，未发出新的模型请求")
         started = time.monotonic()
-        response = self.model.respond(capability, context, self._model_config())
+        try:
+            config = self._model_config()
+            response = self.model.respond(capability, context, config)
+        except Exception as exc:
+            elapsed = int((time.monotonic() - started) * 1000)
+            self.store.record_model_call(task.id, capability, context, {}, elapsed,
+                                         error=f"{type(exc).__name__}: {exc}", success=False)
+            raise
         elapsed = int((time.monotonic() - started) * 1000)
-        self.store.record_model_call(task.id, capability, context, response, elapsed)
-        checkpoint["model_calls"] = calls + 1
+        self.store.record_model_call(task.id, capability, context, response, elapsed, success=True)
+        self.store.mark_model_success(task.id, owner)
+        checkpoint["model_calls"] = int(checkpoint.get("model_calls", 0)) + 1
+        checkpoint["model_attempts"] = int(checkpoint.get("model_attempts", 0)) + 1
         return response
 
     def _inventory(self, task: TaskRecord) -> dict:
@@ -217,20 +296,72 @@ class AssistantService:
             return {"reason": str(args.get("reason", ""))[:500]}
         raise ToolExecutionError(f"未登记的工具：{action}")
 
-    def _execute(self, task: TaskRecord, owner: str, checkpoint: dict) -> None:
-        if task.result_guide_id:
-            self.store.complete_task(task.id, owner, task.result_guide_id)
-            return
-        phase = checkpoint.get("phase", "inventory")
-        if phase == "inventory":
-            context = {"goal": task.goal, "observations": checkpoint["observations"],
-                       "inventory": checkpoint.get("inventory", {})}
+    @staticmethod
+    def _empty_result(result: dict) -> bool:
+        if not isinstance(result, dict):
+            return False
+        meaningful = []
+        for key, value in result.items():
+            if key in {"reason", "query", "module", "path", "file_id"}:
+                continue
+            meaningful.append(value)
+        return bool(meaningful) and all(value in (None, "", 0, False, [], {}, ()) for value in meaningful)
+
+    def _plan_and_tool(self, task: TaskRecord, owner: str, checkpoint: dict, *,
+                       extra: dict, stage: str, max_rounds: int = 2) -> tuple[str, dict]:
+        for round_number in range(max_rounds):
+            context = {"goal": task.goal, "observations": checkpoint["observations"], **extra}
             plan = self._call(task, owner, checkpoint, "plan", context)
             action = str(plan.get("action", ""))
             args = plan.get("args", {}) if isinstance(plan.get("args", {}), dict) else {}
-            result = self._execute_tool(task, action, args)
-            checkpoint["observations"].append({"tool": action, "args": args, "ok": True,
-                                               "reason": plan.get("reason", ""), "result": result})
+            if action == "finish":
+                checkpoint["finish_reason"] = args.get("reason", plan.get("reason", ""))
+                return "finish", {}
+            try:
+                result = self._execute_tool(task, action, args)
+            except ToolExecutionError as exc:
+                checkpoint["observations"].append({
+                    "tool": action, "args": args, "ok": False, "source": "tool",
+                    "reason": plan.get("reason", ""), "error": str(exc),
+                })
+                checkpoint["stage"] = stage
+                self.store.save_checkpoint(task.id, owner, checkpoint.get("phase", "tool"), checkpoint)
+                if round_number + 1 >= max_rounds:
+                    raise
+                continue
+            empty = self._empty_result(result)
+            checkpoint["observations"].append({
+                "tool": action, "args": args, "ok": True, "source": "tool", "empty": empty,
+                "reason": plan.get("reason", ""), "result": result,
+            })
+            if empty and round_number + 1 < max_rounds:
+                checkpoint["stage"] = stage
+                self.store.save_checkpoint(task.id, owner, checkpoint.get("phase", "tool"), checkpoint)
+                continue
+            return "tool", result
+        return "empty", {}
+
+    def _execute(self, task: TaskRecord, owner: str, checkpoint: dict) -> None:
+        if task.result_guide_id:
+            if self.store.get_guide(task.result_guide_id):
+                self.store.complete_task(task.id, owner, task.result_guide_id)
+                return
+        existing = self.store.get_guide_for_task(task.id)
+        if existing:
+            checkpoint["phase"] = "done"
+            checkpoint["guide_id"] = existing.id
+            checkpoint["stage"] = "指南已保存"
+            self.store.save_checkpoint(task.id, owner, "completed", checkpoint)
+            self.store.complete_task(task.id, owner, existing.id)
+            return
+        if checkpoint.get("phase") == "done":
+            raise TaskConflict("任务检查点为完成，但指南记录缺失；未自动重生成，请人工核对")
+
+        phase = checkpoint.get("phase", "inventory")
+        if phase == "inventory":
+            self._plan_and_tool(
+                task, owner, checkpoint, extra={"inventory": checkpoint.get("inventory", {})},
+                stage="读取模块清单", max_rounds=2)
             checkpoint["phase"] = "judge"
             checkpoint["stage"] = "整理模块清单"
             self.store.save_checkpoint(task.id, owner, "judge", checkpoint)
@@ -258,19 +389,10 @@ class AssistantService:
             checkpoint["stage"] = "判断入口候选"
             self.store.save_checkpoint(task.id, owner, "read", checkpoint)
         if checkpoint.get("phase") == "read":
-            context = {"goal": task.goal, "observations": checkpoint["observations"],
-                       "judge": checkpoint.get("judge", {})}
-            plan = self._call(task, owner, checkpoint, "plan", context)
-            action = str(plan.get("action", ""))
-            args = plan.get("args", {}) if isinstance(plan.get("args", {}), dict) else {}
-            if action == "finish":
-                checkpoint["finish_reason"] = args.get("reason", plan.get("reason", ""))
-                checkpoint["phase"] = "explain"
-            else:
-                result = self._execute_tool(task, action, args)
-                checkpoint["observations"].append({"tool": action, "args": args, "ok": True,
-                                                   "reason": plan.get("reason", ""), "result": result})
-                checkpoint["phase"] = "explain"
+            self._plan_and_tool(
+                task, owner, checkpoint, extra={"judge": checkpoint.get("judge", {})},
+                stage="读取源码依据", max_rounds=3)
+            checkpoint["phase"] = "explain"
             checkpoint["stage"] = "读取源码依据"
             self.store.save_checkpoint(task.id, owner, "explain", checkpoint)
         if checkpoint.get("phase") == "explain":
@@ -300,20 +422,13 @@ class AssistantService:
             if int(checkpoint.get("post_round", 0)) >= 1:
                 checkpoint["phase"] = "generate"
             else:
-                plan = self._call(task, owner, checkpoint, "plan",
-                                  {"goal": task.goal, "observations": checkpoint["observations"],
-                                   "judge": checkpoint.get("judge", {})})
-                action = str(plan.get("action", ""))
-                args = plan.get("args", {}) if isinstance(plan.get("args", {}), dict) else {}
+                self._plan_and_tool(
+                    task, owner, checkpoint,
+                    extra={"judge": checkpoint.get("judge", {}),
+                           "explanation": checkpoint.get("explanation", {})},
+                    stage="规划下一步", max_rounds=2)
                 checkpoint["post_round"] = int(checkpoint.get("post_round", 0)) + 1
-                if action == "finish":
-                    checkpoint["finish_reason"] = args.get("reason", plan.get("reason", ""))
-                    checkpoint["phase"] = "generate"
-                else:
-                    result = self._execute_tool(task, action, args)
-                    checkpoint["observations"].append({"tool": action, "args": args, "ok": True,
-                                                       "reason": plan.get("reason", ""), "result": result})
-                    checkpoint["phase"] = "generate"
+                checkpoint["phase"] = "generate"
                 checkpoint["stage"] = "规划下一步"
                 self.store.save_checkpoint(task.id, owner, "generate", checkpoint)
         if checkpoint.get("phase") == "generate":
@@ -321,7 +436,13 @@ class AssistantService:
                                {"goal": task.goal, "observations": checkpoint["observations"],
                                 "judge": checkpoint.get("judge", {}),
                                 "explanation": checkpoint.get("explanation", {})})
-            sections = self.guides.normalize_sections(task.snapshot_id, draft.get("sections", []))
+            read_windows = [
+                item["result"] for item in checkpoint["observations"]
+                if item.get("tool") == "read_excerpt" and item.get("ok") and isinstance(item.get("result"), dict)
+            ]
+            sections = self.guides.normalize_sections(
+                task.snapshot_id, draft.get("sections", []), scope=set(task.scope),
+                read_windows=read_windows, require_read=True)
             existing = self.store.get_guide_for_task(task.id)
             guide = existing or self.store.create_guide(
                 task.snapshot_id, task.id, str(draft.get("title", "仓库改动入口指南")), task.goal, sections)
@@ -338,9 +459,13 @@ class AssistantService:
         self.store.request_cancel(task_id)
 
     def resume(self, task_id: str) -> bool:
-        if not self.store.get_task(task_id):
+        task = self.store.get_task(task_id)
+        if not task:
             raise NotFound("任务不存在")
-        return self.store.prepare_resume(task_id)
+        if self.needs_reconfirmation(task):
+            raise ConfigChanged("模型配置已变化，先重新确认目的地、模型、来源和范围")
+        now = time.time()
+        return self.store.prepare_resume(task_id, now, now + self.task_deadline_seconds)
 
     @staticmethod
     def public_task(task: TaskRecord) -> dict:

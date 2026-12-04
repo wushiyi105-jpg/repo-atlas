@@ -13,8 +13,12 @@ class GuideService:
     def __init__(self, store: Store) -> None:
         self.store = store
 
-    def normalize_sections(self, snapshot_id: str, sections: list[dict]) -> list[dict]:
+    def normalize_sections(self, snapshot_id: str, sections: list[dict], *,
+                           scope: set[str] | None = None,
+                           read_windows: list[dict] | None = None,
+                           require_read: bool = False) -> list[dict]:
         files = {item.path: item for item in self.store.list_files(snapshot_id)}
+        allowed_reads = list(read_windows or [])
         cleaned: list[dict] = []
         for raw in sections:
             heading = str(raw.get("heading", "")).strip()[:120]
@@ -22,21 +26,42 @@ class GuideService:
             if not heading and not body:
                 continue
             refs: list[dict] = []
+            unverified: list[dict] = []
             for ref in raw.get("refs", []) if isinstance(raw.get("refs", []), list) else []:
                 path = str(ref.get("path", ""))
                 source = files.get(path)
                 if not source:
+                    unverified.append({"path": path, "start_line": ref.get("start_line", 0),
+                                       "end_line": ref.get("end_line", 0), "reason": "文件不在当前快照"})
+                    continue
+                if scope is not None and source.id not in scope:
+                    unverified.append({"path": path, "start_line": ref.get("start_line", 0),
+                                       "end_line": ref.get("end_line", 0), "reason": "文件不在本任务已确认范围"})
                     continue
                 try:
                     start = max(1, int(ref.get("start_line", 1)))
                     end = min(source.line_count, int(ref.get("end_line", start)))
                 except (TypeError, ValueError):
+                    unverified.append({"path": path, "start_line": ref.get("start_line", 0),
+                                       "end_line": ref.get("end_line", 0), "reason": "行号无法解析"})
                     continue
                 if end < start:
+                    unverified.append({"path": path, "start_line": start, "end_line": end,
+                                       "reason": "结束行小于开始行"})
+                    continue
+                if require_read and not any(
+                    item.get("file_id") == source.id
+                    and start >= int(item.get("start_line", 1))
+                    and end <= int(item.get("end_line", start))
+                    for item in allowed_reads
+                ):
+                    unverified.append({"path": path, "start_line": start, "end_line": end,
+                                       "reason": "本任务没有实际读取该区间，不能作为已核对源码依据"})
                     continue
                 refs.append({"file_id": source.id, "path": path, "start_line": start, "end_line": end,
                              "sha256": source.sha256})
-            cleaned.append({"heading": heading or "未命名章节", "body": body, "refs": refs})
+            cleaned.append({"heading": heading or "未命名章节", "body": body, "refs": refs,
+                            "unverified": unverified})
         if not cleaned:
             raise ValidationFailure("指南至少需要一个有内容的章节")
         return cleaned
@@ -78,7 +103,9 @@ class GuideService:
             lines += [f"## {section.get('heading', '')}", "", str(section.get("body", "")), ""]
             for ref in section.get("refs", []):
                 lines.append(f"- 依据：`{ref['path']}:{ref['start_line']}-{ref['end_line']}` · `{ref.get('sha256', '')[:12]}`")
-            if section.get("refs"):
+            for item in section.get("unverified", []):
+                lines.append(f"- 待核实：`{item.get('path', '')}:{item.get('start_line', 0)}-{item.get('end_line', 0)}` · {item.get('reason', '')}")
+            if section.get("refs") or section.get("unverified"):
                 lines.append("")
         lines += ["---", "由 Repo Atlas 生成；静态导入关系不等于运行时调用路径。"]
         return "\n".join(lines), "text/markdown", f"{guide.id}.md"

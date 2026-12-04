@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -16,8 +17,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
     create_engine,
     func,
+    or_,
     select,
     update,
 )
@@ -147,6 +150,10 @@ class TaskModel(Base):
     step: Mapped[str] = mapped_column(String(80), default="queued")
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    config_fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    model_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    model_successes: Mapped[int] = mapped_column(Integer, default=0)
+    deadline_at: Mapped[float] = mapped_column(Float, default=0.0)
     lease_owner: Mapped[str] = mapped_column(String(64), default="")
     lease_until: Mapped[float] = mapped_column(Float, default=0.0)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -166,6 +173,7 @@ class ConfirmationModel(Base):
     config_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     expires_at: Mapped[float] = mapped_column(Float, nullable=False)
     used: Mapped[bool] = mapped_column(Boolean, default=False)
+    task_id: Mapped[str] = mapped_column(String(40), default="")
 
 
 class PreferenceModel(Base):
@@ -184,6 +192,8 @@ class ModelCallModel(Base):
     capability: Mapped[str] = mapped_column(String(20), nullable=False)
     request_json: Mapped[str] = mapped_column(Text, default="{}")
     response_json: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str] = mapped_column(Text, default="")
+    success: Mapped[bool] = mapped_column(Boolean, default=True)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[str] = mapped_column(String(40), nullable=False)
 
@@ -357,13 +367,13 @@ class SqlStore:
 
     # -- confirmations and tasks ----------------------------------------
     def create_confirmation(self, goal: str, snapshot_id: str, scope: tuple[str, ...], fingerprint: str,
-                            expires_at: float) -> ConfirmationRecord:
+                            expires_at: float, task_id: str = "") -> ConfirmationRecord:
         record = ConfirmationModel(id=new_id("confirm"), goal=goal, snapshot_id=snapshot_id,
                                    scope_json=json.dumps(list(scope)), config_fingerprint=fingerprint,
-                                   expires_at=expires_at, used=False)
+                                   expires_at=expires_at, used=False, task_id=task_id)
         with self.sf.begin() as session:
             session.add(record)
-        return ConfirmationRecord(record.id, goal, snapshot_id, scope, fingerprint, expires_at, False)
+        return ConfirmationRecord(record.id, goal, snapshot_id, scope, fingerprint, expires_at, False, task_id)
 
     def get_confirmation(self, confirmation_id: str) -> ConfirmationRecord | None:
         with self.sf() as session:
@@ -371,7 +381,7 @@ class SqlStore:
             if not row:
                 return None
             return ConfirmationRecord(row.id, row.goal, row.snapshot_id, tuple(json.loads(row.scope_json)),
-                                      row.config_fingerprint, row.expires_at, row.used)
+                                      row.config_fingerprint, row.expires_at, row.used, row.task_id or "")
 
     def consume_confirmation(self, confirmation_id: str) -> bool:
         with self.sf.begin() as session:
@@ -380,11 +390,13 @@ class SqlStore:
                                      .values(used=True))
             return result.rowcount == 1
 
-    def create_task(self, snapshot_id: str, goal: str, scope: tuple[str, ...], max_attempts: int) -> TaskRecord:
+    def create_task(self, snapshot_id: str, goal: str, scope: tuple[str, ...], max_attempts: int,
+                    config_fingerprint: str = "", deadline_at: float = 0.0) -> TaskRecord:
         now = utc_now()
         row = TaskModel(id=new_id("task"), snapshot_id=snapshot_id, goal=goal, scope_json=json.dumps(list(scope)),
                         status="queued", step="queued", attempts=0, max_attempts=max_attempts,
-                        created_at=now, updated_at=now, checkpoint_json="{}")
+                        config_fingerprint=config_fingerprint, model_attempts=0, model_successes=0,
+                        deadline_at=deadline_at, created_at=now, updated_at=now, checkpoint_json="{}")
         with self.sf.begin() as session:
             session.add(row)
         return self._task(row)
@@ -401,7 +413,12 @@ class SqlStore:
                 statement = statement.where(TaskModel.snapshot_id == snapshot_id)
             return [self._task(r) for r in session.scalars(statement).all()]
 
-    def acquire_task(self, task_id: str, owner: str, now: float, until: float) -> bool:
+    def acquire_task(self, task_id: str, owner: str, now: float, until: float,
+                     deadline_at: float = 0.0) -> bool:
+        values = {"lease_owner": owner, "lease_until": until, "attempts": TaskModel.attempts + 1,
+                  "status": "running", "error": "", "updated_at": utc_now()}
+        if deadline_at > 0:
+            values["deadline_at"] = deadline_at
         with self.sf.begin() as session:
             result = session.execute(
                 update(TaskModel)
@@ -412,8 +429,7 @@ class SqlStore:
                     TaskModel.status.in_(("queued", "failed", "paused", "running")),
                     (TaskModel.lease_owner == "") | (TaskModel.lease_until < now),
                 )
-                .values(lease_owner=owner, lease_until=until, attempts=TaskModel.attempts + 1,
-                        status="running", error="", updated_at=utc_now())
+                .values(**values)
             )
             return result.rowcount == 1
 
@@ -435,6 +451,65 @@ class SqlStore:
             row = session.get(TaskModel, task_id)
             return bool(row and row.lease_owner == owner and row.lease_until >= now and row.status == "running")
 
+    def renew_lease(self, task_id: str, owner: str, now: float, until: float) -> bool:
+        with self.sf.begin() as session:
+            result = session.execute(
+                update(TaskModel)
+                .where(TaskModel.id == task_id, TaskModel.lease_owner == owner,
+                       TaskModel.status == "running", TaskModel.lease_until >= now,
+                       TaskModel.cancel_requested.is_(False))
+                .values(lease_until=until, updated_at=utc_now())
+            )
+            return result.rowcount == 1
+
+    def reserve_model_attempt(self, task_id: str, owner: str, now: float, max_calls: int) -> bool:
+        with self.sf.begin() as session:
+            result = session.execute(
+                update(TaskModel)
+                .where(
+                    TaskModel.id == task_id,
+                    TaskModel.lease_owner == owner,
+                    TaskModel.status == "running",
+                    TaskModel.cancel_requested.is_(False),
+                    TaskModel.lease_until >= now,
+                    TaskModel.model_attempts < max_calls,
+                    or_(TaskModel.deadline_at == 0, TaskModel.deadline_at > now),
+                )
+                .values(model_attempts=TaskModel.model_attempts + 1, updated_at=utc_now())
+            )
+            return result.rowcount == 1
+
+    def mark_model_success(self, task_id: str, owner: str) -> None:
+        with self.sf.begin() as session:
+            session.execute(
+                update(TaskModel)
+                .where(TaskModel.id == task_id, TaskModel.lease_owner == owner, TaskModel.status == "running")
+                .values(model_successes=TaskModel.model_successes + 1, updated_at=utc_now())
+            )
+
+    def pause_for_config(self, task_id: str, owner: str, checkpoint: dict, message: str) -> None:
+        with self.sf.begin() as session:
+            session.execute(
+                update(TaskModel)
+                .where(TaskModel.id == task_id, TaskModel.lease_owner == owner, TaskModel.status == "running")
+                .values(status="awaiting_confirmation", step="awaiting_confirmation",
+                        checkpoint_json=json.dumps(checkpoint, ensure_ascii=False), error=message[:2000],
+                        lease_owner="", lease_until=0.0, updated_at=utc_now())
+            )
+
+    def requeue_after_confirmation(self, task_id: str, fingerprint: str, deadline_at: float) -> bool:
+        with self.sf.begin() as session:
+            result = session.execute(
+                update(TaskModel)
+                .where(TaskModel.id == task_id,
+                       TaskModel.status.in_(("awaiting_confirmation", "failed", "paused")),
+                       TaskModel.cancel_requested.is_(False))
+                .values(status="queued", step="queued", config_fingerprint=fingerprint,
+                        deadline_at=deadline_at, error="", lease_owner="", lease_until=0.0,
+                        updated_at=utc_now())
+            )
+            return result.rowcount == 1
+
     def fail_task(self, task_id: str, owner: str, error: str) -> None:
         with self.sf.begin() as session:
             session.execute(update(TaskModel).where(TaskModel.id == task_id, TaskModel.lease_owner == owner)
@@ -452,7 +527,7 @@ class SqlStore:
             row = session.get(TaskModel, task_id)
             if not row:
                 return
-            if row.status in {"queued", "failed", "paused"}:
+            if row.status in {"queued", "failed", "paused", "awaiting_confirmation"}:
                 row.status = "cancelled"
                 row.cancel_requested = True
             elif row.status in {"running", "cancel_requested"}:
@@ -460,14 +535,25 @@ class SqlStore:
                 row.cancel_requested = True
             row.updated_at = utc_now()
 
-    def prepare_resume(self, task_id: str) -> bool:
+    def prepare_resume(self, task_id: str, now: float | None = None, deadline_at: float = 0.0) -> bool:
+        now = time.time() if now is None else now
+        values = {"status": "queued", "cancel_requested": False, "lease_owner": "", "lease_until": 0.0,
+                  "error": "", "updated_at": utc_now()}
+        if deadline_at > 0:
+            values["deadline_at"] = deadline_at
         with self.sf.begin() as session:
             result = session.execute(
                 update(TaskModel)
-                .where(TaskModel.id == task_id, TaskModel.status.in_(("failed", "paused")),
-                       TaskModel.attempts < TaskModel.max_attempts)
-                .values(status="queued", cancel_requested=False, lease_owner="", lease_until=0.0,
-                        error="", updated_at=utc_now())
+                .where(
+                    TaskModel.id == task_id,
+                    TaskModel.attempts < TaskModel.max_attempts,
+                    or_(
+                        and_(TaskModel.status.in_(("failed", "paused")), TaskModel.cancel_requested.is_(False)),
+                        and_(TaskModel.status == "running", TaskModel.lease_until < now,
+                             TaskModel.cancel_requested.is_(False)),
+                    ),
+                )
+                .values(**values)
             )
             return result.rowcount == 1
 
@@ -487,12 +573,19 @@ class SqlStore:
             row.lease_until = 0.0
             row.updated_at = utc_now()
 
-    def record_model_call(self, task_id: str, capability: str, request: dict, response: dict, duration_ms: int) -> None:
+    def record_model_call(self, task_id: str, capability: str, request: dict, response: dict, duration_ms: int,
+                          error: str = "", success: bool = True) -> None:
         with self.sf.begin() as session:
             session.add(ModelCallModel(id=new_id("call"), task_id=task_id, capability=capability,
                                        request_json=json.dumps(request, ensure_ascii=False, default=str),
                                        response_json=json.dumps(response, ensure_ascii=False, default=str),
+                                       error=error[:2000], success=success,
                                        duration_ms=duration_ms, created_at=utc_now()))
+
+    def count_model_calls(self, task_id: str) -> int:
+        with self.sf() as session:
+            return int(session.scalar(select(func.count()).select_from(ModelCallModel)
+                                      .where(ModelCallModel.task_id == task_id)) or 0)
 
     # -- guides ----------------------------------------------------------
     def create_guide(self, snapshot_id: str, task_id: str, title: str, goal: str,
@@ -580,8 +673,10 @@ class SqlStore:
     @staticmethod
     def _task(row: TaskModel) -> TaskRecord:
         return TaskRecord(row.id, row.snapshot_id, row.goal, tuple(json.loads(row.scope_json)), row.status,
-                          row.step, row.attempts, row.max_attempts, row.lease_owner, row.lease_until,
-                          row.cancel_requested, json.loads(row.checkpoint_json or "{}"), row.result_guide_id,
+                          row.step, row.attempts, row.max_attempts, row.config_fingerprint or "",
+                          row.model_attempts or 0, row.model_successes or 0, row.deadline_at or 0.0,
+                          row.lease_owner, row.lease_until, row.cancel_requested,
+                          json.loads(row.checkpoint_json or "{}"), row.result_guide_id,
                           row.error, row.created_at, row.updated_at)
 
     @staticmethod

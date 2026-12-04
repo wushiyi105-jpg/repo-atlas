@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
 from repo_atlas.adapters.db import Base, SqlStore, make_engine
+from repo_atlas.adapters.filesystem import LocalSourceReader
+from repo_atlas.adapters.model_client import build_model
 from repo_atlas.adapters.security import SecretBox
 from repo_atlas.app.assistant import AssistantService
 from repo_atlas.app.catalog import CatalogService
@@ -23,11 +26,13 @@ def main() -> None:
     if store.list_repositories():
         print("database already contains repositories; refusing to duplicate demo data")
         return
-    catalog = CatalogService(store)
+    catalog = CatalogService(store, LocalSourceReader())
     repo, snapshot = catalog.create_repository("Fulfillment 样例", str(catalog.sample_root()))
     store.save_preferences("本机工作区", "map", "markdown")
-    assistant = AssistantService(store, SecretBox(settings.secret_key, settings.data_dir), "mock")
-    assistant.save_config("https://mock.local/v1", "mock-decision", "demo-key-not-real")
+    assistant = AssistantService(store, SecretBox(settings.secret_key, settings.data_dir),
+                                 build_model(settings.model_mode), model_mode=settings.model_mode)
+    base_url = os.environ.get("REPO_ATLAS_DEMO_BASE_URL", "https://mock.local/v1")
+    assistant.save_config(base_url, "demo-decision", "demo-key-not-real")
     files = store.list_files(snapshot.id)
     confirmation = assistant.create_confirmation(snapshot.id, "我要改订单取消，先看哪些文件", [item.id for item in files])
     task = assistant.confirm(confirmation.id)

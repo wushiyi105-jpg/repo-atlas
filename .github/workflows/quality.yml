@@ -69,11 +69,22 @@ jobs:
       - run: python -m pip install uv==0.13.12
       - run: uv sync --locked --extra dev
       - run: uv run --locked playwright install --with-deps chromium
-      - name: Seed a reproducible mock-model workspace
+      - name: Start a local OpenAI-compatible model stub
+        run: |
+          mkdir -p artifacts
+          uv run --locked python -m uvicorn fake_openai_server:app --app-dir scripts --host 127.0.0.1 --port 8099 > artifacts/fake-openai.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8099/docs > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat artifacts/fake-openai.log
+          exit 1
+      - name: Seed a reproducible workspace through the real HTTP adapter
         env:
           REPO_ATLAS_DB_URL: sqlite:///artifacts/ui.db
           REPO_ATLAS_DATA_DIR: artifacts/ui-data
-          REPO_ATLAS_MODEL_MODE: mock
+          REPO_ATLAS_MODEL_MODE: live
+          REPO_ATLAS_DEMO_BASE_URL: http://127.0.0.1:8099/v1
         run: |
           mkdir -p artifacts
           uv run --locked python scripts/seed_demo.py
@@ -81,7 +92,7 @@ jobs:
         env:
           REPO_ATLAS_DB_URL: sqlite:///artifacts/ui.db
           REPO_ATLAS_DATA_DIR: artifacts/ui-data
-          REPO_ATLAS_MODEL_MODE: mock
+          REPO_ATLAS_MODEL_MODE: live
         run: |
           uv run --locked uvicorn repo_atlas.iface.web:create_app --factory --host 127.0.0.1 --port 8041 > artifacts/ui-server.log 2>&1 &
           for i in $(seq 1 30); do
@@ -90,7 +101,9 @@ jobs:
           done
           cat artifacts/ui-server.log
           exit 1
-      - name: Capture desktop and phone screenshots
+      - name: Exercise forms and capture four viewports
+        env:
+          REPO_ATLAS_BASE_URL: http://127.0.0.1:8041
         run: uv run --locked python scripts/capture_ui.py
       - uses: actions/upload-artifact@v4
         if: always()
@@ -99,4 +112,7 @@ jobs:
           path: |
             artifacts/ui/
             artifacts/ui-ids.json
+            artifacts/ui-flow.json
+            artifacts/guide-export.md
             artifacts/ui-server.log
+            artifacts/fake-openai.log

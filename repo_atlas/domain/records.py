@@ -85,6 +85,10 @@ class TaskRecord:
     step: str
     attempts: int
     max_attempts: int
+    config_fingerprint: str
+    model_attempts: int
+    model_successes: int
+    deadline_at: float
     lease_owner: str
     lease_until: float
     cancel_requested: bool
@@ -104,6 +108,7 @@ class ConfirmationRecord:
     config_fingerprint: str
     expires_at: float
     used: bool
+    task_id: str = ""
 
 
 @dataclass(frozen=True)

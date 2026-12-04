@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "repo-atlas"
-version = "0.2.0"
-description = "Evidence-linked repository maps, source workbench and onboarding guides"
+version = "0.3.0"
+description = "Evidence-linked repository maps, confirmed BYOK tasks, source-qualified guides"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
