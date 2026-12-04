@@ -212,6 +212,57 @@ def test_config_change_between_model_calls_stops_before_second_destination(tmp_p
     assert store.get_task(task.id).status == "completed"
 
 
+def test_one_model_call_uses_the_same_config_snapshot_for_check_and_http_request(tmp_path, monkeypatch):
+    class SwapAfterFirstRead:
+        def __init__(self, inner, first, second):
+            self.inner = inner
+            self.first = first
+            self.second = second
+            self.calls = 0
+
+        def get_ai_config(self):
+            self.calls += 1
+            return self.first if self.calls == 1 else self.second
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": '{"action":"finish","args":{"reason":"snapshot test"}}'}}]}
+
+    captured = []
+
+    def fake_post(url, headers, json, timeout):
+        captured.append({"url": url, "headers": headers, "json": json})
+        return FakeResponse()
+
+    from repo_atlas.adapters.model_client import OpenAICompatibleModel
+    monkeypatch.setattr("httpx.post", fake_post)
+    store, snapshot = build_store(tmp_path)
+    assistant = AssistantService(store, SecretBox(Fernet.generate_key().decode(), tmp_path / "keys"),
+                                 OpenAICompatibleModel(), model_mode="live")
+    first = assistant.save_config("https://a.example/v1", "model-a", "key-a")
+    fingerprint = assistant.config_fingerprint()
+    second = assistant.save_config("https://b.example/v1", "model-b", "key-b")
+    file = store.list_files(snapshot.id)[0]
+    task = store.create_task(snapshot.id, "change cancel", (file.id,), 3,
+                             config_fingerprint=fingerprint, deadline_at=time.time() + 60)
+    now = time.time()
+    assert store.acquire_task(task.id, "owner-a", now, now + 60)
+    swapped = SwapAfterFirstRead(store, first, second)
+    assistant.store = swapped
+    response = assistant._call(task, "owner-a", {"observations": []}, "plan", {"goal": "snapshot test"})
+    assert response["action"] == "finish"
+    assert swapped.calls == 1
+    assert len(captured) == 1
+    assert captured[0]["url"] == "https://a.example/v1/chat/completions"
+    assert captured[0]["json"]["model"] == "model-a"
+    assert captured[0]["headers"]["Authorization"] == "Bearer key-a"
+
+
 def test_config_change_after_failure_requires_reconfirmation_before_resume(tmp_path):
     store, snapshot = build_store(tmp_path)
     assistant = build_assistant(store, tmp_path, model=MockModel(fail_capability="judge"))

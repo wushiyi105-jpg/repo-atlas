@@ -77,10 +77,19 @@ class AssistantService:
         self.store.mark_ai_verified()
         return "模型返回了可解析的 JSON。真实质量仍需用你的代码范围自行验证。"
 
-    def _model_config(self) -> ModelConfig:
+    def _config_snapshot(self) -> tuple[AIConfigRecord | None, str]:
+        """Read the model settings once for a single decision.
+
+        A task is confirmed against one destination.  Reading the settings again
+        after the lease/budget checks could silently swap that destination, so
+        callers must use the same record for the fingerprint and the request.
+        """
+        config = self.store.get_ai_config()
+        return config, self.config_fingerprint(config)
+
+    def _model_config(self, config: AIConfigRecord | None) -> ModelConfig:
         if self.model_mode.startswith("mock"):
             return ModelConfig("mock://local", "mock-decision", "mock")
-        config = self.store.get_ai_config()
         if not config or not config.encrypted_key or not config.base_url or not config.model:
             raise ValidationFailure("尚未配置模型；静态地图和手工指南仍可使用")
         return ModelConfig(config.base_url, config.model, self.secrets.decrypt(config.encrypted_key))
@@ -190,7 +199,8 @@ class AssistantService:
         now = time.time()
         if task.deadline_at and now >= task.deadline_at:
             raise DeadlineExceeded("任务总截止时间已到，未发出新的模型请求")
-        if not task.config_fingerprint or task.config_fingerprint != self.config_fingerprint():
+        config_record, config_fingerprint = self._config_snapshot()
+        if not task.config_fingerprint or task.config_fingerprint != config_fingerprint:
             raise ConfigChanged("模型配置已变化；任务已停在待重新确认，未向新配置发送任何内容")
         self._check_cancel(task.id)
         if not self.store.holds_lease(task.id, owner, now):
@@ -204,7 +214,7 @@ class AssistantService:
             raise BudgetExceeded("模型调用预算或总截止时间已到，未发出新的模型请求")
         started = time.monotonic()
         try:
-            config = self._model_config()
+            config = self._model_config(config_record)
             response = self.model.respond(capability, context, config)
         except Exception as exc:
             elapsed = int((time.monotonic() - started) * 1000)

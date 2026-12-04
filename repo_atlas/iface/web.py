@@ -379,11 +379,11 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
             return error(request, "指南不存在。", 404, "找不到指南")
         headings = form.getlist("heading")
         bodies = form.getlist("body")
+        section_keys = form.getlist("section_key")
         sections = []
         for index, heading in enumerate(headings):
-            old = guide.sections[index] if index < len(guide.sections) else {}
             sections.append({"heading": str(heading), "body": str(bodies[index]) if index < len(bodies) else "",
-                             "refs": old.get("refs", [])})
+                             "key": str(section_keys[index]) if index < len(section_keys) else ""})
         try:
             guides.save(guide_id, sections, int(str(form.get("revision", "0"))),
                         str(form.get("title", guide.title)), str(form.get("status", "draft")))

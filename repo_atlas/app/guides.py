@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 
 from repo_atlas.domain.errors import NotFound, ValidationFailure
 from repo_atlas.domain.records import GuideRecord
@@ -12,6 +13,32 @@ from repo_atlas.ports.store import Store
 class GuideService:
     def __init__(self, store: Store) -> None:
         self.store = store
+
+    @staticmethod
+    def _new_section_key() -> str:
+        return f"sec_{uuid.uuid4().hex[:16]}"
+
+    @staticmethod
+    def _merge_unverified(prior: list[dict], current: list[dict], refs: list[dict]) -> list[dict]:
+        """Keep unresolved references across an edit without promoting them to refs."""
+        verified = {(ref.get("path"), ref.get("start_line"), ref.get("end_line")) for ref in refs}
+        merged: list[dict] = []
+        seen: set[tuple] = set()
+        for item in [*prior, *current]:
+            if not isinstance(item, dict):
+                continue
+            key = (item.get("path", ""), item.get("start_line", 0), item.get("end_line", 0),
+                   item.get("reason", ""))
+            if key in seen or (key[0], key[1], key[2]) in verified:
+                continue
+            seen.add(key)
+            merged.append({
+                "path": str(item.get("path", "")),
+                "start_line": item.get("start_line", 0),
+                "end_line": item.get("end_line", 0),
+                "reason": str(item.get("reason", "尚未核实")),
+            })
+        return merged
 
     def normalize_sections(self, snapshot_id: str, sections: list[dict], *,
                            scope: set[str] | None = None,
@@ -25,6 +52,7 @@ class GuideService:
             body = str(raw.get("body", "")).strip()
             if not heading and not body:
                 continue
+            key = str(raw.get("key", "")).strip() or self._new_section_key()
             refs: list[dict] = []
             unverified: list[dict] = []
             for ref in raw.get("refs", []) if isinstance(raw.get("refs", []), list) else []:
@@ -60,7 +88,7 @@ class GuideService:
                     continue
                 refs.append({"file_id": source.id, "path": path, "start_line": start, "end_line": end,
                              "sha256": source.sha256})
-            cleaned.append({"heading": heading or "未命名章节", "body": body, "refs": refs,
+            cleaned.append({"key": key, "heading": heading or "未命名章节", "body": body, "refs": refs,
                             "unverified": unverified})
         if not cleaned:
             raise ValidationFailure("指南至少需要一个有内容的章节")
@@ -82,7 +110,42 @@ class GuideService:
         guide = self.store.get_guide(guide_id)
         if not guide:
             raise NotFound("指南不存在")
-        cleaned = self.normalize_sections(guide.snapshot_id, sections)
+        old = list(guide.sections)
+        old_by_key = {str(item.get("key", "")): index for index, item in enumerate(old) if item.get("key")}
+        used: set[int] = set()
+        prepared: list[dict] = []
+        carry: dict[str, list[dict]] = {}
+        for index, raw in enumerate(sections):
+            key = str(raw.get("key", "")).strip()
+            prior_index: int | None = None
+            if key and key in old_by_key:
+                prior_index = old_by_key[key]
+            elif not key:
+                heading = str(raw.get("heading", "")).strip()[:120]
+                for candidate_index, candidate in enumerate(old):
+                    if candidate_index in used or candidate.get("key"):
+                        continue
+                    if str(candidate.get("heading", "")).strip()[:120] == heading:
+                        prior_index = candidate_index
+                        break
+                if prior_index is None and index < len(old) and index not in used and not old[index].get("key"):
+                    prior_index = index
+            prior = old[prior_index] if prior_index is not None else None
+            if prior_index is not None:
+                used.add(prior_index)
+            if prior and not key:
+                key = str(prior.get("key", "")).strip()
+            key = key or self._new_section_key()
+            item = {**raw, "key": key}
+            if prior and not item.get("refs"):
+                item["refs"] = prior.get("refs", [])
+            prepared.append(item)
+            if prior:
+                carry[key] = list(prior.get("unverified", []))
+        cleaned = self.normalize_sections(guide.snapshot_id, prepared)
+        for section in cleaned:
+            section["unverified"] = self._merge_unverified(
+                carry.get(section["key"], []), section.get("unverified", []), section.get("refs", []))
         if status not in {"draft", "published"}:
             status = "draft"
         return self.store.save_guide_revision(guide_id, cleaned, expected_revision, title.strip() or guide.title, status)

@@ -95,6 +95,49 @@ def test_manual_guide_revision_and_export(client):
     assert data.headers["content-type"].startswith("application/json")
 
 
+def test_guide_edit_keeps_unverified_refs_after_draft_publish_and_reorder(client):
+    snapshot_id = create_project(client)
+    store = client.app.state.store
+    guide = store.create_guide(snapshot_id, "", "待核实记录", "验证保存链", [
+        {"key": "sec_alpha", "heading": "入口", "body": "从订单入口开始。", "refs": [],
+         "unverified": [{"path": "main.py", "start_line": 1, "end_line": 1,
+                         "reason": "本任务没有实际读取该区间"}]},
+        {"key": "sec_beta", "heading": "边界", "body": "取消操作需要状态检查。", "refs": [],
+         "unverified": [{"path": "shop/orders.py", "start_line": 2, "end_line": 2,
+                         "reason": "文件不在本任务已确认范围"}]},
+    ])
+    page = client.get(f"/app/guides/{guide.id}")
+    assert "本任务没有实际读取该区间" in page.text
+    assert "文件不在本任务已确认范围" in page.text
+
+    drafted = client.post(f"/app/guides/{guide.id}/save", data=[
+        ("revision", "1"), ("title", "待核实记录"), ("status", "draft"),
+        ("section_key", "sec_beta"), ("heading", "边界（改）"), ("body", "取消操作需要状态检查。"),
+        ("section_key", "sec_alpha"), ("heading", "入口（改）"), ("body", "从订单入口开始。"),
+    ], follow_redirects=True)
+    assert drafted.status_code == 200, drafted.text
+    saved = store.get_guide(guide.id)
+    assert [section["key"] for section in saved.sections] == ["sec_beta", "sec_alpha"]
+    assert saved.sections[0]["unverified"][0]["reason"] == "文件不在本任务已确认范围"
+    assert saved.sections[1]["unverified"][0]["reason"] == "本任务没有实际读取该区间"
+    assert "待核实引用" in client.get(f"/app/guides/{guide.id}").text
+
+    published = client.post(f"/app/guides/{guide.id}/save", data=[
+        ("revision", "2"), ("title", "待核实记录"), ("status", "published"),
+        ("section_key", "sec_alpha"), ("heading", "入口"), ("body", "从订单入口开始。"),
+        ("section_key", "sec_beta"), ("heading", "边界"), ("body", "取消操作需要状态检查。"),
+    ], follow_redirects=True)
+    assert published.status_code == 200, published.text
+    final = store.get_guide(guide.id)
+    assert final.status == "published"
+    assert final.current_revision == 3
+    assert all(section.get("unverified") for section in final.sections)
+    markdown = client.get(f"/app/guides/{guide.id}/export?format=markdown")
+    assert markdown.text.count("待核实：") == 2
+    payload = client.get(f"/app/guides/{guide.id}/export?format=json").json()
+    assert all(section.get("unverified") for section in payload["sections"])
+
+
 def test_ai_config_is_encrypted_and_confirmation_binds_config(client):
     response = client.post("/app/settings/ai", data={"base_url": "https://model.example/v1",
                                                      "model": "demo-model", "api_key": "secret-value-123"},

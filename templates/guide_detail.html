@@ -14,6 +14,7 @@
     <p class="small" style="color:#6d766e">目标：{{ guide.goal or '未填写' }}</p>
     {% for section in guide.sections %}
     <section class="guide-section">
+      <input type="hidden" name="section_key" value="{{ section.key or '' }}">
       <label class="label" for="heading-{{ loop.index }}" style="color:#7a8177">章节 {{ loop.index }}</label>
       <input class="guide-editor" id="heading-{{ loop.index }}" name="heading" value="{{ section.heading }}" style="font-family:var(--serif);font-size:22px;margin:6px 0 10px">
       <textarea class="guide-editor" name="body" rows="5">{{ section.body }}</textarea>
