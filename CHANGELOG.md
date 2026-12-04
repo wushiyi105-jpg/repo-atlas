@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-12-04
+
+Repair release for the first-sample review (A1–A9). No change to v0.2.0 tags or assets.
+
+- A1: map each model capability to an explicit real prompt file; unknown capabilities fail before any HTTP call.
+- A2: parse project creation from real form fields; reject empty or whitespace-only roots instead of scanning the process working directory.
+- A3: persist the confirmed configuration fingerprint on the task; compare it before every model request; move to re-confirmation without spending a model attempt when it changes; add a fingerprint-bound re-confirmation page.
+- A4: recover `running` tasks whose lease expired; reuse an existing guide after interruption and finalize idempotently; fail clearly when `phase=done` has no guide.
+- A5: pre-deduct one model attempt per request, keep failed/unknown attempts, count successes separately, and enforce a task-wide deadline before external calls.
+- A6: validate guide references against the confirmed task scope and actual `read_excerpt` windows; mark out-of-scope or unread claims `unverified` instead of fabricating source hashes.
+- A7: persist tool-error observations, then let the same planner choose another action or stop; expose rejection reasons on the task page.
+- A8: move model and secret contracts into `ports`; `app` and `domain` no longer import adapters; assembly stays in `iface`.
+- A9: drive a real browser form from project creation through task completion, guide edit/save and Markdown export; capture 1280/768/390/360 viewports and check HTTP status on every navigation.
+- Add `0002_confirm_budget` migration, 14 regression tests per Python version (46 total) and a local OpenAI-compatible stub for live HTTP evidence.
+
 ## 0.2.0 — 2026-12-04
 
 - Add SQLite repositories, snapshots, source file versions, static edges and Alembic migration.
