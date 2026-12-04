@@ -112,10 +112,11 @@ def test_mock_model_task_generates_guide_with_tool_observations(client):
     snapshot_id = create_project(client)
     files = client.app.state.store.list_files(snapshot_id)
     selected = [item.id for item in files if item.path.startswith("shop/") or item.path == "main.py"]
+    assert selected
     preview = client.post("/app/assistant/preview", data={
         "snapshot_id": snapshot_id, "goal": "我要改订单取消，先看哪些文件", "scope": selected,
     })
-    assert preview.status_code == 200
+    assert preview.status_code == 200, preview.text
     match = re.search(r'action="/app/assistant/confirm/(confirm_[^"]+)"', preview.text)
     assert match
     task_page = client.post(f"/app/assistant/confirm/{match.group(1)}", follow_redirects=True)
