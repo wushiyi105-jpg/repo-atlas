@@ -110,11 +110,12 @@ def test_guide_edit_keeps_unverified_refs_after_draft_publish_and_reorder(client
     assert "本任务没有实际读取该区间" in page.text
     assert "文件不在本任务已确认范围" in page.text
 
-    drafted = client.post(f"/app/guides/{guide.id}/save", data=[
-        ("revision", "1"), ("title", "待核实记录"), ("status", "draft"),
-        ("section_key", "sec_beta"), ("heading", "边界（改）"), ("body", "取消操作需要状态检查。"),
-        ("section_key", "sec_alpha"), ("heading", "入口（改）"), ("body", "从订单入口开始。"),
-    ], follow_redirects=True)
+    drafted = client.post(f"/app/guides/{guide.id}/save", data={
+        "revision": "1", "title": "待核实记录", "status": "draft",
+        "section_key": ["sec_beta", "sec_alpha"],
+        "heading": ["边界（改）", "入口（改）"],
+        "body": ["取消操作需要状态检查。", "从订单入口开始。"],
+    }, follow_redirects=True)
     assert drafted.status_code == 200, drafted.text
     saved = store.get_guide(guide.id)
     assert [section["key"] for section in saved.sections] == ["sec_beta", "sec_alpha"]
@@ -122,11 +123,12 @@ def test_guide_edit_keeps_unverified_refs_after_draft_publish_and_reorder(client
     assert saved.sections[1]["unverified"][0]["reason"] == "本任务没有实际读取该区间"
     assert "待核实引用" in client.get(f"/app/guides/{guide.id}").text
 
-    published = client.post(f"/app/guides/{guide.id}/save", data=[
-        ("revision", "2"), ("title", "待核实记录"), ("status", "published"),
-        ("section_key", "sec_alpha"), ("heading", "入口"), ("body", "从订单入口开始。"),
-        ("section_key", "sec_beta"), ("heading", "边界"), ("body", "取消操作需要状态检查。"),
-    ], follow_redirects=True)
+    published = client.post(f"/app/guides/{guide.id}/save", data={
+        "revision": "2", "title": "待核实记录", "status": "published",
+        "section_key": ["sec_alpha", "sec_beta"],
+        "heading": ["入口", "边界"],
+        "body": ["从订单入口开始。", "取消操作需要状态检查。"],
+    }, follow_redirects=True)
     assert published.status_code == 200, published.text
     final = store.get_guide(guide.id)
     assert final.status == "published"
