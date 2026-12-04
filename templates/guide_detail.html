@@ -20,7 +20,7 @@
       <div style="margin-top:9px">{% for ref in section.refs %}<a class="ref" href="/app/snapshots/{{ guide.snapshot_id }}/files/{{ ref.file_id if ref.file_id else '' }}?line={{ ref.start_line }}">{{ ref.path }}:{{ ref.start_line }}–{{ ref.end_line }} · {{ ref.sha256[:7] if ref.sha256 else '' }}</a>{% endfor %}</div>
     </section>
     {% endfor %}
-    <div class="button-row" style="margin-top:24px;position:sticky;bottom:0;background:#f5f1e7;padding:12px 0;border-top:1px solid #d9d2c1">
+    <div class="button-row" style="margin-top:24px;padding-top:12px;border-top:1px solid #d9d2c1">
       <button class="button" type="submit" name="status" value="draft">保存草稿</button>
       <button class="button secondary" type="submit" name="status" value="published" style="color:#24453d;border-color:#7ca99c">发布这一版</button>
     </div>

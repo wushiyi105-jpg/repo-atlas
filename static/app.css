@@ -185,7 +185,7 @@ pre.code .def { color: #f1cf8f; } pre.code .str { color: #86cbb7; } pre.code .co
 .tree a.sel { background: #1d3833; color: #b8f0e1; border-left: 2px solid var(--teal); }
 .tree a .err { color: var(--amber); }
 .graph-wrap { background: #0c1315; min-height: 520px; overflow: auto; }
-.graph-svg { width: 100%; min-width: 660px; height: auto; display: block; }
+.graph-svg { width: 100%; height: auto; display: block; }
 .graph-edge { stroke: #347d6c; stroke-width: 1.4; fill: none; opacity: .72; }
 .graph-edge:hover { stroke: var(--amber); stroke-width: 2; }
 .graph-node rect { fill: #172326; stroke: #3a5251; stroke-width: 1; rx: 7; }
@@ -290,7 +290,7 @@ pre.code .def { color: #f1cf8f; } pre.code .str { color: #86cbb7; } pre.code .co
   .wb-pane.evidence-pane { max-height: none; }
   .tree { max-height: 270px; }
   .graph-wrap { min-height: 390px; }
-  .graph-svg { min-width: 700px; }
+  .graph-svg { min-width: 680px; }
   .mobile-tabs { display: flex; position: sticky; top: 64px; z-index: 5; background: #0e1517; border: 1px solid #2d3e40; border-radius: 999px; padding: 4px; gap: 3px; margin-bottom: 12px; }
   .mobile-tabs a { flex: 1; text-align: center; padding: 10px 6px; border-radius: 999px; color: #96aaa4; font-size: 12px; }
   .mobile-tabs a.active { background: #1d3833; color: #dff8f0; }

@@ -40,8 +40,8 @@ templates.env.globals["format_status"] = {
 
 def build_graph(files: list[FileRecord], edges: list[Any], selected_id: str = "") -> dict:
     shown = files[:12]
-    columns = 3 if len(shown) <= 9 else 4
-    width = 780
+    columns = 2 if len(shown) <= 6 else 3 if len(shown) <= 9 else 4
+    width = 620
     height = max(300, 100 + math.ceil(max(1, len(shown)) / columns) * 132)
     positions = {}
     for index, file in enumerate(shown):
@@ -123,11 +123,12 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
         edges = store.list_edges(snapshot.id) if snapshot else []
         if snapshot:
             graph = build_graph(files, edges, files[0].id if files else "")
-            stats = {"modules": len(files), "edges": len(edges), "snapshots": snapshot.module_count}
+            stats = {"modules": len(files), "edges": len(edges),
+                     "snapshots": sum(repo.snapshot_count for repo in repos)}
         else:
             sample = build_snapshot(LocalSourceReader().read(str(catalog.sample_root())).sources)
             stats = {"modules": len(sample.modules), "edges": len(sample.edges), "snapshots": 0}
-            graph = {"nodes": [], "lines": [], "width": 780, "height": 300, "truncated": False}
+            graph = {"nodes": [], "lines": [], "width": 620, "height": 300, "truncated": False}
         return render(request, "landing.html", {"repos": repos, "snapshot": snapshot, "graph": graph,
                                                 "stats": stats, "nav": "home"})
 
@@ -197,10 +198,12 @@ def create_app(settings: Settings | None = None, model: Any = None) -> FastAPI:
         edges = store.list_edges(snapshot_id)
         graph = build_graph(files, edges, selected.id)
         focus = selected.symbols[0]["line"] if selected.symbols else 0
+        effective_view = view or ("list" if "Mobi" in request.headers.get("user-agent", "") else
+                                  store.get_preferences().default_view)
         return render(request, "workbench.html", {
             "snapshot": snapshot, "files": files, "groups": module_groups(files), "selected": selected,
             "edges": edges, "graph": graph, "excerpt": excerpt(selected, focus, 46),
-            "view": view or store.get_preferences().default_view, "nav": "workspace",
+            "view": effective_view, "nav": "workspace",
             "incoming": [edge for edge in edges if edge.target_path == selected.path][:12],
             "outgoing": [edge for edge in edges if edge.source_path == selected.path][:12],
         })
