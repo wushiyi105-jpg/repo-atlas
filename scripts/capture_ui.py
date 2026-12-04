@@ -84,7 +84,7 @@ def run_real_flow(browser: Browser) -> dict:
     page.locator("textarea[name='body']").first.fill(original + "\n\n" + marker)
     with page.expect_navigation(wait_until="networkidle"):
         page.click("button:has-text('保存草稿')")
-    if marker not in page.inner_text("body"):
+    if marker not in page.locator("textarea[name='body']").first.input_value():
         raise RuntimeError("guide edit was not persisted through the real save form")
     with page.expect_download() as download_info:
         page.click("a:has-text('导出 Markdown')")
