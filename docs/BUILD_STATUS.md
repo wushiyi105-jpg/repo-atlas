@@ -2,11 +2,11 @@
 
 版本：`0.3.1`。状态：**B1/B2 已修复并推送，等待 Codex 定向复验**。不是商业验收通过。
 
-修复提交：`54db32e6291c0e0904f2f33661e28448297b20df`。CI workflow 为 [quality.yml](../.github/workflows/quality.yml)。
+修复提交：`86e1b801731311bb63e5741fc6e4ffc323de31b3`。CI workflow 为 [quality.yml](../.github/workflows/quality.yml)。
 
 ## 最近一次全绿证据
 
-GitHub Actions run [`47279922535`](https://github.com/wushiyi105-jpg/repo-atlas/actions/runs/47279922535)，提交 `54db32e`：
+GitHub Actions run [`47280563743`](https://github.com/wushiyi105-jpg/repo-atlas/actions/runs/47280563743)，提交 `86e1b80`：
 
 | Job | 结果 | 内容 |
 | --- | --- | --- |
@@ -14,11 +14,11 @@ GitHub Actions run [`47279922535`](https://github.com/wushiyi105-jpg/repo-atlas/
 | `source-map (3.12)` | success | 同上，`48 passed` |
 | `ui-evidence` | success | 本地 OpenAI-compatible stub + 真实 HTTP 适配器 + 真实浏览器表单流程；19 张截图，1280/768/390/360 四档；每次导航检查 HTTP 状态；指南保存与 Markdown 导出校验 |
 
-pytest JUnit：Python 3.10 `48 tests / 0 failures`，Python 3.12 `48 tests / 0 failures`（0.3.0 为每版 46 个）。同 run 证据 artifact 已下载到 `artifacts/ci8/`。
+pytest JUnit：Python 3.10 `48 tests / 0 failures`，Python 3.12 `48 tests / 0 failures`（0.3.0 为每版 46 个）。同 run 证据 artifact 已下载到 `artifacts/ci9/`。
 
-中间失败 run [`47279695374`](https://github.com/wushiyi105-jpg/repo-atlas/actions/runs/47279695374) 的 `source-map (3.10)` 在新增 B2 测试上报 `指南至少需要一个有内容的章节`；原因是测试把重复表单字段写成元组列表，服务端未收到 `heading`。改为列表值编码后，`54db32e` 全绿；不是产品保存链失败。
+中间失败 run [`47279695374`](https://github.com/wushiyi105-jpg/repo-atlas/actions/runs/47279695374) 的 `source-map (3.10)` 在新增 B2 测试上报 `指南至少需要一个有内容的章节`；原因是测试把重复表单字段写成元组列表，服务端未收到 `heading`。改为列表值编码后，`54db32e` 与版本提交 `86e1b80` 均全绿；不是产品保存链失败。
 
-真实浏览器流程（`ui-flow.json`）：表单创建项目 `repo_486c5ade527348cd`、唯一文件 `browser_only.py`、任务 `task_a735cf12a863498c` 完成、指南 `guide_6ea1610c57ac4091` revision 2、导出 1068 bytes / SHA-256 `2835515c1804cfb3a74186f19fe1e792b8f99ef0ec7e3da6fd9054b34645473a`。
+真实浏览器流程（`ui-flow.json`）：表单创建项目 `repo_32bdc3e026f0492b`、唯一文件 `browser_only.py`、任务 `task_8491f0ffd0fe4299` 完成、指南 `guide_79eabe1613ba416e` revision 2、导出 1068 bytes / SHA-256 `0af88b19265e5bf734d3ee11aee4f65b61744745132f591fc863425a85ba22c5`。
 
 ## A1–A9 对照
 
@@ -58,7 +58,7 @@ pytest JUnit：Python 3.10 `48 tests / 0 failures`，Python 3.12 `48 tests / 0 f
 
 ## 下一步
 
-1. Codex 按 B1/B2 定向复验 `54db32e` 与 run `47279922535`；A1–A9 已关闭路径不重做。
+1. Codex 按 B1/B2 定向复验 `86e1b80` 与 run `47280563743`；A1–A9 已关闭路径不重做。
 2. 本补丁先不重发完整 Release/ZIP；Repo Atlas 最终通过后再按可交付节点集中整理本组三仓的 tag、Release 与证据。
 3. 共享模型配置机制在 B1 行为 CI 通过后才可复制到后续仓；Change Guard 已可独立开工。
 4. 真实模型 Key、真实仓库试用由用户提供后再补，不用 stub 结果替代。
